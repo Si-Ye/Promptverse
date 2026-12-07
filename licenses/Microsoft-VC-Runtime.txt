@@ -1,0 +1,15 @@
+Microsoft Visual C++ Redistributable runtime libraries
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+The self-contained packages include app-local release CRT DLLs from the Visual
+Studio VC/Redist/MSVC/<toolset>/<architecture>/Microsoft.VC*.CRT directory.
+These are redistributable Microsoft components, not covered by the application's
+AGPL license. The DLL version resources preserve their Microsoft copyright.
+
+Deployment and redistribution documentation:
+https://learn.microsoft.com/en-us/cpp/windows/deployment-in-visual-cpp
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+
+App-local copies are serviced with Promptverse package updates; Windows Update
+does not independently replace those copies. The build requires the matching
+Visual Studio redistributable component for each architecture.

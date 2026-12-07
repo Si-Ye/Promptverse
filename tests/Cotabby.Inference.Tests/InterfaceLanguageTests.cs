@@ -211,7 +211,7 @@ public sealed class InterfaceLanguageTests
                 Assert.Contains(chinese ? "退出 Promptverse" : "Quit Promptverse", trayHeaders);
                 Assert.Contains(chinese ? "Promptverse 已关闭" : "Promptverse is off", trayHeaders);
                 Assert.Contains(trayHeaders, header => header.StartsWith("Promptverse ", StringComparison.Ordinal)
-                    && Version.TryParse(header["Promptverse ".Length..], out _));
+                    && Version.TryParse(header["Promptverse ".Length..].Split('-', '+')[0], out _));
                 Assert.Equal(welcomeTitle, welcome.Title);
                 var button = Assert.IsType<Button>(welcome.FindName("ContinueButton"));
                 Assert.Equal(start, button.Content);

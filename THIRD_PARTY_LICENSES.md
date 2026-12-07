@@ -1,5 +1,14 @@
 # Third-Party Licenses
 
+分发包说明：安装目录与便携解压目录均包含本文件、`LICENSE`、`licenses`
+和 `docs`。可先读 [逐项来源与随包路径](licenses/SOURCES.md)。表情数据的
+[Gemoji MIT](licenses/Gemoji-MIT.txt)、[LLamaSharp MIT](licenses/LLamaSharp-MIT.txt)、
+[llama.cpp MIT](licenses/llama.cpp-MIT.txt)、[H.NotifyIcon MIT](licenses/H.NotifyIcon-MIT.txt)
+和 [Microsoft VC 运行库说明](licenses/Microsoft-VC-Runtime.txt) 均可直接打开。
+.NET 和 Windows Desktop 的原始授权通知由构建脚本从实际 runtime 包复制，文件名带
+补丁版本；NSIS 原始授权通知为 `licenses/NSIS-COPYING.txt`。原字典通知和完整文本亦在
+`licenses`，下文的 `src/...` 路径说明源码来源。
+
 Cotabby is licensed under the GNU Affero General Public License v3.0 (see
 [`LICENSE`](LICENSE)). It bundles third-party software and data that keep their own
 licenses; the notices that ask to be reproduced are included below.

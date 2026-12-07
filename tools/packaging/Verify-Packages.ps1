@@ -31,7 +31,9 @@ function Check-App([string]$Program, [string]$Name, [bool]$WithModel) {
         '{"ActiveModelId":"tabby-2-nano","Enabled":false,"ShowFirstRunWelcome":false}' |
             Set-Content -LiteralPath (Join-Path $profile 'settings.json') -Encoding utf8
     }
-    $process = Start-Process -FilePath $Program -ArgumentList @('--data-dir',('"' + $profile + '"'),'--settings') -PassThru -WindowStyle Hidden
+    $launchArguments = @('--data-dir',('"' + $profile + '"'))
+    if ($WithModel) { $launchArguments += '--settings' }
+    $process = Start-Process -FilePath $Program -ArgumentList $launchArguments -PassThru -WindowStyle Hidden
     try {
         $deadline = [DateTime]::UtcNow.AddMinutes(4)
         do {
@@ -43,6 +45,8 @@ function Check-App([string]$Program, [string]$Name, [bool]$WithModel) {
                 ((Get-Content -LiteralPath $log -Encoding utf8 -Raw) -match 'Model tabby-2-nano loaded'))
         } until (($process.MainWindowHandle -ne [IntPtr]::Zero -and $loaded) -or [DateTime]::UtcNow -ge $deadline)
         if (-not $loaded -or $process.MainWindowHandle -eq [IntPtr]::Zero) { throw "$Name did not show settings and load its cached model" }
+        if (-not $WithModel -and $process.MainWindowTitle -notmatch 'Welcome|欢迎') { throw 'Normal first launch did not show the welcome wizard' }
+        $startupTitle = $process.MainWindowTitle
         [ushort]$processMachine = 0; [ushort]$nativeMachine = 0
         if (-not [PackageNative]::IsWow64Process2($process.Handle,[ref]$processMachine,[ref]$nativeMachine)) { throw 'IsWow64Process2 failed' }
         $expectedMachine = if ($arch -eq 'arm64') { 0xaa64 } else { 0x8664 }
@@ -56,8 +60,8 @@ function Check-App([string]$Program, [string]$Name, [bool]$WithModel) {
         $settingsFile = Join-Path $profile 'settings.json'
         if (-not (Test-Path -LiteralPath $settingsFile)) { throw 'Shutdown did not persist the isolated settings' }
         $settings = Get-Content -LiteralPath $settingsFile -Raw -Encoding utf8 | ConvertFrom-Json
-        if (-not $WithModel -and (-not $settings.Enabled -or $settings.ActiveModelId -notin @($null,'tabby-2-mini') -or $settings.TypingHistoryEnabled -or $settings.LaunchAtLogin)) { throw 'First-run defaults changed' }
-        $observations.Add([ordered]@{name=$Name;modelLoaded=$WithModel;exitCode=$process.ExitCode;osMachine=$nativeMachine;processMachine=$processMachine;version=$version;programSha256=(Get-FileHash -LiteralPath $Program).Hash.ToLowerInvariant();settingsSaved=$true})
+        if (-not $WithModel -and (-not $settings.Enabled -or -not $settings.ShowFirstRunWelcome -or $settings.ActiveModelId -notin @($null,'tabby-2-mini') -or $settings.TypingHistoryEnabled -or $settings.LaunchAtLogin)) { throw 'First-run defaults changed' }
+        $observations.Add([ordered]@{name=$Name;program=$Program;startupTitle=$startupTitle;settingsShortcut=$WithModel;modelLoaded=$WithModel;exitCode=$process.ExitCode;osMachine=$nativeMachine;processMachine=$processMachine;version=$version;programSha256=(Get-FileHash -LiteralPath $Program).Hash.ToLowerInvariant();assemblySha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path $Program -Parent) 'Cotabby.dll')).Hash.ToLowerInvariant();settingsSaved=$true})
     } finally {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
         Get-ChildItem -LiteralPath $profile -Filter '*.log' -File | ForEach-Object {
