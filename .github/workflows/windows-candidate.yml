@@ -1,0 +1,84 @@
+name: Windows candidate packages
+on:
+  push:
+    branches: [release/0.7.0-beta.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            rid: win-x64
+          - runner: windows-11-arm
+            rid: win-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    env:
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_HOME: ${{ github.workspace }}/artifacts/cli
+      COTABBY_MODELS_DIR: ${{ github.workspace }}/artifacts/models
+      COTABBY_DEBUG_LOG: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Verify native runner and isolate temporary files
+        shell: pwsh
+        run: |
+          $arch = '${{ matrix.rid }}'.Substring(4)
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant() -ne $arch -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant() -ne $arch) { throw 'Native runner required' }
+          dotnet --info
+          New-Item -ItemType Directory -Force artifacts/tmp,artifacts/models,artifacts/results | Out-Null
+          "TEMP=$env:GITHUB_WORKSPACE/artifacts/tmp" >> $env:GITHUB_ENV
+          "TMP=$env:GITHUB_WORKSPACE/artifacts/tmp" >> $env:GITHUB_ENV
+          "COTABBY_TEST_MODEL_PATH=$env:GITHUB_WORKSPACE/artifacts/models/Qwen3.5-0.8B-Base.i1-Q6_K.gguf" >> $env:GITHUB_ENV
+      - name: Fetch the public pinned native CPU model
+        shell: pwsh
+        run: |
+          $model = $env:COTABBY_TEST_MODEL_PATH
+          Invoke-WebRequest 'https://huggingface.co/mradermacher/Qwen3.5-0.8B-Base-i1-GGUF/resolve/0adcee13f1a32c38fdbdb93e21d57e76b5640836/Qwen3.5-0.8B-Base.i1-Q6_K.gguf' -OutFile $model
+          if ((Get-Item -LiteralPath $model).Length -ne 629744512 -or (Get-FileHash -LiteralPath $model).Hash.ToLowerInvariant() -ne 'febd85051361ccb34d0925744c819f9ae0724117e8f946a2852dd0edfa90a5a1') { throw 'Model checksum mismatch' }
+      - name: Restore, build and run every enabled native test
+        shell: pwsh
+        run: |
+          dotnet restore Cotabby.sln -r '${{ matrix.rid }}' --configfile tools/packaging/NuGet.config
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build Cotabby.sln -c Release -r '${{ matrix.rid }}' --no-restore
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet test Cotabby.sln -c Release -r '${{ matrix.rid }}' --no-build --no-restore --logger 'trx;LogFilePrefix=native-full' --results-directory artifacts/results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Make self-contained installer and portable ZIP
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath "${env:ProgramFiles(x86)}/NSIS/makensis.exe")) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          ./tools/packaging/Build-Packages.ps1 -Runtime '${{ matrix.rid }}' -OutputDirectory "$env:GITHUB_WORKSPACE/artifacts/packages" -Commit '${{ github.sha }}'
+      - name: Exercise CPU libraries from the packaged payload
+        shell: pwsh
+        run: |
+          $env:COTABBY_TEST_NATIVE_ROOT = "$env:GITHUB_WORKSPACE/artifacts/packages/${{ matrix.rid }}/app/runtimes/${{ matrix.rid }}/native"
+          dotnet test tests/Cotabby.Inference.Tests/Cotabby.Inference.Tests.csproj -c Release -r '${{ matrix.rid }}' --no-build --no-restore --filter 'FullyQualifiedName~LlamaRuntimeCoreModelTests' --logger 'trx;LogFilePrefix=packaged-cpu' --results-directory artifacts/results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify native first run, cached model, installation and uninstall
+        shell: pwsh
+        run: ./tools/packaging/Verify-Packages.ps1 -Runtime '${{ matrix.rid }}' -OutputDirectory "$env:GITHUB_WORKSPACE/artifacts/packages" -ModelPath $env:COTABBY_TEST_MODEL_PATH -Commit '${{ github.sha }}'
+      - name: Preserve packages, hashes and verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ matrix.rid }}-${{ github.sha }}
+          path: |
+            artifacts/packages/*.exe
+            artifacts/packages/*.zip
+            artifacts/packages/*.json
+            artifacts/packages/*.log
+            artifacts/packages/*SHA256SUMS.txt
+            artifacts/results/*.trx
+          if-no-files-found: error
+          compression-level: 0

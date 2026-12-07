@@ -1,4 +1,5 @@
 using System.Runtime.Intrinsics.X86;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using LLama;
 using LLama.Common;
@@ -143,7 +144,11 @@ public sealed partial class LlamaRuntimeCoreModelTests : IDisposable
     private static void UseCpuBackend()
     {
         string level = Avx512F.IsSupported ? "avx512" : Avx2.IsSupported ? "avx2" : Avx.IsSupported ? "avx" : "noavx";
-        string dir = Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", level);
+        string dir = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? Path.Combine(AppContext.BaseDirectory, "runtimes", "win-arm64", "native")
+            : Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", level);
+        if (Environment.GetEnvironmentVariable("COTABBY_TEST_NATIVE_ROOT") is { Length: > 0 } nativeRoot)
+            dir = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? nativeRoot : Path.Combine(nativeRoot, level);
         try
         {
             NativeLibraryConfig.All.WithLibrary(Path.Combine(dir, "llama.dll"), Path.Combine(dir, "mtmd.dll"));
