@@ -265,8 +265,20 @@ public sealed class UiaFocusTracker : IFocusTracker
 
             // Without TextPattern or ValuePattern there is no text to read. A combo box needs a
             // writable value or text, which a plain drop-down list does not have.
-            bool hasText = TryGetPattern(element, TextPattern.Pattern, cached, out _);
+            bool hasText = TryGetPattern(element, TextPattern.Pattern, cached, out raw);
+            if (hasText && raw is TextPattern text && IsReadOnlyDocument(text)) return false;
             return hasText || hasValue;
+        }
+        catch (Exception) { return false; }
+    }
+
+    private static bool IsReadOnlyDocument(TextPattern pattern)
+    {
+        try
+        {
+            // RichTextBox and other Document controls may have no ValuePattern. Only an
+            // explicit true for the whole range excludes them; mixed/unsupported is unknown.
+            return Attribute(pattern.DocumentRange, TextPattern.IsReadOnlyAttribute) is true;
         }
         catch (Exception) { return false; }
     }
