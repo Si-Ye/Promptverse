@@ -5,6 +5,22 @@ namespace Cotabby.Core.Tests;
 public class SuggestionLengthPolicyTests
 {
     [Fact]
+    public void ChineseLengthPresetsBoundTextWithoutSpaces()
+    {
+        const string text = "今天完成检查然后继续整理明天的材料";
+        Assert.Equal("今天完成", SuggestionLengthPolicy.Trimmed(text, 2, 4));
+        Assert.Equal("今天完成检查然后", SuggestionLengthPolicy.Trimmed(text, 4, 8));
+    }
+
+    [Theory]
+    [InlineData("中𠀀\uFE00文继续", 2, "中𠀀\uFE00")]
+    [InlineData("中👨‍👩‍👧‍👦文继续", 2, "中👨‍👩‍👧‍👦")]
+    [InlineData("中文 Atlas v1.0 继续整理", 4, "中文 Atlas v1.0")]
+    [InlineData("今天完成，明天继续整理", 5, "今天完成，")]
+    public void MixedLengthLimitsKeepUnicodeTextElementsAndClauseBoundaries(string text, int maximum, string expected) =>
+        Assert.Equal(expected, SuggestionLengthPolicy.Trimmed(text, 2, maximum));
+
+    [Fact]
     public void TextWithinTheWindowIsUntouched()
     {
         Assert.Equal(" for your help.", SuggestionLengthPolicy.Trimmed(" for your help.", minimum: 4, maximum: 7));

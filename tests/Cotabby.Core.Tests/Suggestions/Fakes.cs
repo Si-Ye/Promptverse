@@ -467,6 +467,8 @@ internal sealed class RecordingOverlay : IOverlayPresenter
     public FocusedField? Field { get; private set; }
 
     public bool RefusePresentation { get; set; }
+    public double? SingleRowWidth { get; set; }
+    public int? VisiblePrefixLength { get; private set; }
 
     public bool Show(string text, ScreenRect anchor, OverlayStyle style = OverlayStyle.Inline, FocusedField? field = null)
     {
@@ -478,6 +480,11 @@ internal sealed class RecordingOverlay : IOverlayPresenter
 
     public bool Update(string text)
     {
+        if (SingleRowWidth is { } width)
+        {
+            var layout = GhostRowLayout.Make(new(text, width, null), s => System.Globalization.StringInfo.ParseCombiningCharacters(s).Length * 10);
+            VisiblePrefixLength = layout is null ? 0 : layout.Rows[0].Length;
+        }
         lock (_gate) _text = RefusePresentation ? "" : text;
         return !RefusePresentation;
     }

@@ -25,9 +25,6 @@ public static class GhostWrapBandPolicy
 
     public const double ScreenMargin = 8;
 
-    /// <summary>Fields narrower than this are not text containers worth wrapping inside.</summary>
-    public const double MinimumContainerWidth = 40;
-
     public static (double Left, double Right) Band(Input input)
     {
         double scale = input.Scale > 0 ? input.Scale : 1;
@@ -36,11 +33,11 @@ public static class GhostWrapBandPolicy
         double? left = input.LineLeft;
         double? right = null;
         var field = input.Field;
-        if (!field.IsEmpty && field.Width > MinimumContainerWidth * scale)
+        if (!field.IsEmpty)
         {
-            double inset = ContentInset(input.LineLeft, field.X, scale);
+            double inset = Math.Min(ContentInset(input.LineLeft, field.X, scale), Math.Max(0, (field.Width - 1) / 2));
             // A line box left of the field is not this field's line; the field's own edge stands.
-            if (left is { } lineLeft && lineLeft < field.X - scale) left = null;
+            if (left is { } lineLeft && (lineLeft < field.X - scale || lineLeft >= field.Right)) left = null;
             left ??= field.X + inset;
             right = field.Right - inset;
         }

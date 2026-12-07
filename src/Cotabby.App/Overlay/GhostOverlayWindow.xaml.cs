@@ -21,6 +21,7 @@ namespace Cotabby.App.Overlay;
 /// </summary>
 public partial class GhostOverlayWindow : Window, IOverlayPresenter
 {
+    public int? VisiblePrefixLength { get; private set; } = 0;
     private const double FontSizePerCaretHeight = 0.78;
     private const double CardFontSize = 14;
     private const double CardGapPx = 4;
@@ -170,6 +171,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
             Dispatcher.BeginInvoke(Hide);
             return;
         }
+        VisiblePrefixLength = 0;
         _suggestionText = "";
         SetRows([""]);
         _stableCaretHeightPx = 0;
@@ -312,6 +314,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
 
     private bool Render(string text)
     {
+        VisiblePrefixLength = 0;
         _suggestionText = text;
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -388,7 +391,9 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         // Clamping an inline window would detach the text from the caret or cover host text.
         if (width < 1 || height < 1 || x < area.X || x + width > area.Right || (!_rightToLeft && x + width > right + 1)
             || y < area.Y || y + height > (wrapped ? bottom : area.Bottom) + 1) return false;
-        return OverlayWindowInterop.PlaceTopmost(_source!.Handle, x, y, width, height);
+        bool placed = OverlayWindowInterop.PlaceTopmost(_source!.Handle, x, y, width, height);
+        if (placed) VisiblePrefixLength = layout.VisibleLength;
+        return placed;
     }
 
     private bool RenderCard(string text, ScreenRect area)
@@ -402,10 +407,12 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         double height = ActualHeight * scale;
         var fieldRect = _field?.FieldRect ?? ScreenRect.Empty;
         double inset = (CardPadding.Left + Card.BorderThickness.Left) * scale;
-        return Place(
+        bool placed = Place(
             GhostCardPlacement.Left(_anchor, fieldRect, width, inset, _rightToLeft),
             GhostCardPlacement.Top(_anchor, fieldRect, CardGapPx),
             width, height, area);
+        if (placed) VisiblePrefixLength = text.Length;
+        return placed;
     }
 
     /// <summary>Places the overlay, kept inside the work area of the monitor under the caret.</summary>

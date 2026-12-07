@@ -1,0 +1,40 @@
+using Cotabby.App.Hosting;
+
+namespace Cotabby.Inference.Tests;
+
+public sealed class LaunchProfileTests
+{
+    [Fact]
+    public void DefaultLaunchKeepsTheExistingProfileAndMutex()
+    {
+        var profile = LaunchProfile.Parse(["--settings"]);
+        Assert.Null(profile.DataDirectory);
+        Assert.Null(profile.ModelsDirectory);
+        Assert.Equal(AppHost.LogPath, profile.LogPath);
+        Assert.Equal("Local\\Cotabby.SingleInstance.{6f3b1d44-2c1b-4d0f-8c3d-2a1f1f7b1b2a}", profile.MutexName);
+    }
+
+    [Theory]
+    [InlineData("--data-dir")]
+    [InlineData("--data-dir=")]
+    [InlineData("--data-dir=relative")]
+    [InlineData("--data-dir=C:\\")]
+    public void InvalidProfilesFailBeforeAnyDefaultProfileIsChosen(string argument) =>
+        Assert.Throws<ArgumentException>(() => LaunchProfile.Parse([argument]));
+
+    [Fact]
+    public void ExplicitProfileContainsItsStartupLogModelsAndInstanceIdentity()
+    {
+        var profile = LaunchProfile.Parse(["--settings", "--data-dir", "C:\\Synthetic-QA\\profile"]);
+        Assert.Equal("C:\\Synthetic-QA\\profile", profile.DataDirectory);
+        Assert.Equal("C:\\Synthetic-QA\\profile\\models", profile.ModelsDirectory);
+        Assert.Equal("C:\\Synthetic-QA\\profile\\cotabby.log", profile.LogPath);
+        Assert.NotEqual(LaunchProfile.Parse([]).MutexName, profile.MutexName);
+        Assert.Equal(profile.MutexName, LaunchProfile.Parse(["--data-dir=c:\\synthetic-qa\\profile\\"]).MutexName);
+        Assert.NotEqual(profile.MutexName, LaunchProfile.Parse(["--data-dir=C:\\Synthetic-QA\\other"]).MutexName);
+    }
+
+    [Fact]
+    public void DuplicateProfileArgumentsAreRejected() =>
+        Assert.Throws<ArgumentException>(() => LaunchProfile.Parse(["--data-dir=C:\\Synthetic-QA\\one", "--data-dir=C:\\Synthetic-QA\\two"]));
+}

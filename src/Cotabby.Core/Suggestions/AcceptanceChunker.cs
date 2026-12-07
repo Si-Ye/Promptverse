@@ -63,7 +63,11 @@ public static class AcceptanceChunker
             index = bound;
         }
 
-        return remaining[..index];
+        // Native/heuristic word boundaries are scalar offsets and may precede a variation
+        // selector or combining mark. Insertion always consumes a whole visible text element.
+        int boundary = 0;
+        while (boundary < index) boundary += StringInfo.GetNextTextElementLength(remaining.AsSpan(boundary));
+        return remaining[..boundary];
     }
 
     /// <summary>

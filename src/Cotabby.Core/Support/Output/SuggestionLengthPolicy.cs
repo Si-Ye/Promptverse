@@ -11,7 +11,7 @@ namespace Cotabby.Core.Support;
 public static class SuggestionLengthPolicy
 {
     /// <summary>Punctuation after which a suggestion may end early inside the window.</summary>
-    private const string ClauseBoundaries = ",;:.!?—–";
+    private const string ClauseBoundaries = ",;:.!?—–，；：。！？、";
 
     /// <summary>
     /// Returns <paramref name="text"/> trimmed to at most <paramref name="maximum"/> words, leading
@@ -21,8 +21,7 @@ public static class SuggestionLengthPolicy
     public static string Trimmed(string text, int minimum, int maximum)
     {
         if (maximum <= 0) return text;
-        var graphemes = new GraphemeString(text);
-        var words = graphemes.Split(g => g.IsWhitespace);
+        var words = Units(text);
         if (words.Count <= maximum) return text;
 
         // Prefer a clause boundary between the minimum and the maximum word, latest first.
@@ -34,5 +33,33 @@ public static class SuggestionLengthPolicy
             }
         }
         return text[..words[maximum - 1].End];
+    }
+
+    /// <summary>
+    /// English uses whitespace-delimited words; Han text uses whole text elements so a sentence
+    /// without spaces still obeys the length preset. Marks bind to the unit before them.
+    /// This is a display budget, independent of the platform's word-breaking for Tab acceptance.
+    /// </summary>
+    private static List<Range> Units(string text)
+    {
+        var graphemes = new GraphemeString(text);
+        var units = new List<Range>();
+        int start = -1;
+        bool hanUnit = false;
+        for (int i = 0; i < graphemes.Count; i++)
+        {
+            var g = graphemes[i];
+            bool han = ScalarSets.IsHan(g.Scalar);
+            bool boundary = g.IsWhitespace || han || hanUnit && !g.IsPunctuation;
+            if (start >= 0 && boundary)
+            {
+                units.Add(graphemes.Offset(start)..graphemes.Offset(i));
+                start = -1;
+            }
+            if (g.IsWhitespace) { hanUnit = false; continue; }
+            if (start < 0) { start = i; hanUnit = han; }
+        }
+        if (start >= 0) units.Add(graphemes.Offset(start)..text.Length);
+        return units;
     }
 }

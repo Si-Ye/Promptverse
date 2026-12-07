@@ -15,9 +15,6 @@ namespace Cotabby.App;
 /// </summary>
 public partial class App : Application
 {
-    private const string SingleInstanceMutexName =
-        "Local\\Cotabby.SingleInstance.{6f3b1d44-2c1b-4d0f-8c3d-2a1f1f7b1b2a}";
-
     /// <summary>
     /// Longest wait for the host to shut down. Exit blocks the UI thread for it, so a step stuck on
     /// in-flight work cannot keep the process alive forever.
@@ -27,17 +24,32 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private AppHost? _host;
     private TrayController? _tray;
+    private string? _startupLogPath;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        LaunchProfile profile;
+        try
+        {
+            profile = LaunchProfile.Parse(e.Args);
+        }
+        catch (ArgumentException ex)
+        {
+            // No profile was selected: do not send an invalid isolated launch to the user's log.
+            MessageBox.Show(ex.Message, "Cotabby", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(2);
+            return;
+        }
+        _startupLogPath = profile.LogPath;
 
         // Attached first, so a failure while the host is built is logged too.
         DispatcherUnhandledException += OnUiException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+        _singleInstance = new Mutex(initiallyOwned: true, profile.MutexName, out bool createdNew);
         if (!createdNew)
         {
             _singleInstance.Dispose();
@@ -50,12 +62,18 @@ public partial class App : Application
 
         try
         {
+            if (profile.DataDirectory is { } directory)
+            {
+                Directory.CreateDirectory(directory);
+                Environment.SetEnvironmentVariable("COTABBY_MODELS_DIR", profile.ModelsDirectory);
+                Environment.SetEnvironmentVariable("COTABBY_DEBUG_LOG", "0");
+            }
             // Realizing the windows now makes the first suggestion and the first popup instant.
             var overlay = Realized(new GhostOverlayWindow());
             var macroPreview = Realized(new GhostOverlayWindow());
             var emojiPopup = Realized(new EmojiPopupWindow());
 
-            _host = new AppHost(SynchronizationContext.Current!, overlay, macroPreview, emojiPopup);
+            _host = new AppHost(SynchronizationContext.Current!, overlay, macroPreview, emojiPopup, profile.DataDirectory);
             _tray = new TrayController(_host);
             _host.Coordinator.Start();
         }
@@ -171,16 +189,17 @@ public partial class App : Application
                 return host.ActiveLogPath;
             }
             string line = $"{DateTime.Now:HH:mm:ss.fff} fail: Cotabby.App[0] {message}{(ex is null ? "" : $" :: {ex}")}{Environment.NewLine}";
-            Directory.CreateDirectory(Path.GetDirectoryName(AppHost.LogPath)!);
+            if (_startupLogPath is null) return null;
+            Directory.CreateDirectory(Path.GetDirectoryName(_startupLogPath)!);
             try
             {
-                File.AppendAllText(AppHost.LogPath, line);
-                return AppHost.LogPath;
+                File.AppendAllText(_startupLogPath, line);
+                return _startupLogPath;
             }
             catch (IOException)
             {
                 // A half-built host may still hold the log open for writing.
-                string crashLog = Path.ChangeExtension(AppHost.LogPath, ".crash.log");
+                string crashLog = Path.ChangeExtension(_startupLogPath, ".crash.log");
                 File.AppendAllText(crashLog, line);
                 return crashLog;
             }

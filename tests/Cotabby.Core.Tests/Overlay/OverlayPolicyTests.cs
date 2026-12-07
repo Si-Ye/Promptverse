@@ -68,6 +68,19 @@ public sealed class TextDirectionDetectorTests
 
 public sealed class GhostWrapBandPolicyTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public void NarrowFieldsKeepTheBandInsideTheirOwnBounds(double scale)
+    {
+        var (left, right) = GhostWrapBandPolicy.Band(new(
+            new(120 * scale, 210 * scale, scale, 16 * scale),
+            new(100 * scale, 200 * scale, 32 * scale, 40 * scale), null, 0, 1512 * scale, scale));
+        Assert.Equal(104 * scale, left, 3);
+        Assert.Equal(128 * scale, right, 3);
+    }
+
     private static (double Left, double Right) Band(ScreenRect caret, ScreenRect field, double? lineLeft) =>
         GhostWrapBandPolicy.Band(new(caret, field, lineLeft, 0, 1512));
 

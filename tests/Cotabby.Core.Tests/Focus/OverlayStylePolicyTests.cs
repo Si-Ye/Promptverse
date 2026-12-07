@@ -24,15 +24,24 @@ public sealed class OverlayStylePolicyTests
         Assert.Equal(expected, OverlayStylePolicy.StyleFor(SuggestionDisplayMode.Auto, Field(text, caret), isCorrection: false));
 
     [Fact]
-    public void Auto_UsesACardWhenTheCaretPositionIsAGuess() =>
-        Assert.Equal(
-            OverlayStyle.Popup,
-            OverlayStylePolicy.StyleFor(SuggestionDisplayMode.Auto, Field("hello", 5, estimated: true), isCorrection: false));
+    public void AutoSuppressesAnEstimatedCaret() =>
+        Assert.Null(OverlayStylePolicy.StyleFor(SuggestionDisplayMode.Auto, Field("hello", 5, estimated: true), isCorrection: false));
 
     [Fact]
-    public void PopupUsesACardEvenWhenTheCaretIsEstimated() =>
-        Assert.Equal(OverlayStyle.Popup,
-            OverlayStylePolicy.StyleFor(SuggestionDisplayMode.Popup, Field("hello", 5, estimated: true), isCorrection: false));
+    public void PopupAlsoRequiresAReliableCaret() =>
+        Assert.Null(OverlayStylePolicy.StyleFor(SuggestionDisplayMode.Popup, Field("hello", 5, estimated: true), isCorrection: false));
+
+    [Theory]
+    [InlineData(SuggestionDisplayMode.Auto)]
+    [InlineData(SuggestionDisplayMode.Inline)]
+    [InlineData(SuggestionDisplayMode.Popup)]
+    public void EmptyOrOffFieldAnchorsAndSecureFieldsNeverDraw(SuggestionDisplayMode mode)
+    {
+        var field = Field("hello", 5);
+        Assert.Null(OverlayStylePolicy.StyleFor(mode, field with { CaretRect = ScreenRect.Empty }, false));
+        Assert.Null(OverlayStylePolicy.StyleFor(mode, field with { CaretRect = new(9000, 9000, 1, 16) }, false));
+        Assert.Null(OverlayStylePolicy.StyleFor(mode, field with { IsSecure = true }, true));
+    }
 
     [Theory]
     [InlineData("hello world", false)]

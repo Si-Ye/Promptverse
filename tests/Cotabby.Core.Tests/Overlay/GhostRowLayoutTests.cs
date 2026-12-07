@@ -5,6 +5,19 @@ namespace Cotabby.Core.Tests.Overlay;
 
 public sealed class GhostRowLayoutTests
 {
+    [Fact]
+    public void VisibleLengthTracksTheOriginalUnicodePrefixAcrossSoftAndHardWraps()
+    {
+        const string text = "中𠀀\uFE00文继续";
+        var single = GhostRowLayout.Make(new(text, 20, null), s => System.Globalization.StringInfo.ParseCombiningCharacters(s).Length * 10)!;
+        Assert.Equal(4, single.VisibleLength);
+        Assert.Equal("中𠀀\uFE00", text[..single.VisibleLength]);
+        var wrapped = GhostRowLayout.Make(new("甲\n乙丙", 10, 10, RowLimit: 2), Width)!;
+        Assert.Equal(3, wrapped.VisibleLength);
+        Assert.Equal(["甲", "乙"], wrapped.Rows);
+        Assert.Equal(5, Make("first\nsecond", 100, null)!.VisibleLength);
+    }
+
     private const string Long = " alpha bravo charlie delta echo foxtrot golf hotel";
     private const string LongChinese = "显示今天早上已经检查窗户和桌面，接下来要把桌角的资料分门别类，再确认明天要带的东西是否都放进包里，最后写下三件需要先处理的事情。";
 

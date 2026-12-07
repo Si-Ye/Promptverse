@@ -9,6 +9,12 @@ namespace Cotabby.Core.Overlay;
 public interface IOverlayPresenter
 {
     /// <summary>
+    /// UTF-16 length of the drawn source prefix, ending at a text-element boundary. Null means
+    /// the full offered text is drawn. Acceptance must never take text after this boundary.
+    /// </summary>
+    int? VisiblePrefixLength => null;
+
+    /// <summary>
     /// Show ghost text at the given screen rect. Replaces any visible text. The field the anchor was
     /// read from, when given, lets the ghost take the host's font. Returns false if the requested
     /// presentation has no visible layout. Suggestion callers use the presenter's UI context.

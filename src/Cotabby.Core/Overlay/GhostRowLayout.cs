@@ -31,7 +31,10 @@ public static class GhostRowLayout
     /// <param name="Rows">Each row's text, line breaks left out. The first is empty when no word fits at the caret.</param>
     /// <param name="IsTruncated">True when only the head of the text fit in the available rows.</param>
     /// <param name="ShowsKeycap">False when the hint was dropped to make room for the text.</param>
-    public sealed record Result(IReadOnlyList<string> Rows, bool IsTruncated, bool ShowsKeycap);
+    public sealed record Result(IReadOnlyList<string> Rows, bool IsTruncated, bool ShowsKeycap)
+    {
+        public int VisibleLength { get; init; }
+    }
 
     public static Result? Make(Input input, Func<string, double> width)
     {
@@ -49,7 +52,7 @@ public static class GhostRowLayout
         if (input.RowLimit <= 0 || string.IsNullOrWhiteSpace(text)) return null;
         if (input.RightToLeft)
         {
-            return NewlineAt(text, 0) < text.Length ? null : new Result([text], false, showsKeycap);
+            return NewlineAt(text, 0) < text.Length ? null : new Result([text], false, showsKeycap) { VisibleLength = text.Length };
         }
         var first = SingleRow(text, input.FirstRowWidth - keycap, width, showsKeycap);
         if (first is { IsTruncated: false } || input.RowLimit == 1 || input.BandWidth is not { } band) return first;
@@ -76,7 +79,7 @@ public static class GhostRowLayout
             budget = band;
         }
         return rows.Any(row => !string.IsNullOrWhiteSpace(row))
-            ? new Result(rows, start < text.Length, false)
+            ? new Result(rows, start < text.Length, false) { VisibleLength = start }
             : first;
     }
 
@@ -85,7 +88,7 @@ public static class GhostRowLayout
         int end = Break(text, 0, budget, width, allowWordSplit: true);
         bool truncated = end < text.Length;
         while (end > 0 && char.IsWhiteSpace(text[end - 1])) end--;
-        return end == 0 ? null : new Result([text[..end]], truncated, showsKeycap);
+        return end == 0 ? null : new Result([text[..end]], truncated, showsKeycap) { VisibleLength = end };
     }
 
     /// <summary>

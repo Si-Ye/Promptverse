@@ -51,6 +51,16 @@ public sealed partial class SuggestionCoordinator
         _doubleTap.Reset();
 
         string visible = session.VisibleText;
+        if (_overlay.VisiblePrefixLength is { } drawn)
+        {
+            visible = visible[..Math.Clamp(drawn, 0, visible.Length)];
+            if (visible.Length == 0)
+            {
+                ClearSession();
+                GiveBackAcceptKey(hold, "no visible text was left to accept");
+                return;
+            }
+        }
         string chunk = all
             ? visible
             : settings.Granularity == AcceptanceGranularity.Phrase
