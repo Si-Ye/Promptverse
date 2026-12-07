@@ -71,7 +71,8 @@ public sealed partial class SuggestionCoordinator
             // decide can shift the raw text by one, so the checked text is trimmed again.
             completion = Trimmed(completion, GraphemeString.CountOf(rendered));
             if (!StreamedGhostTextPolicy.IsRenderableExtension(completion.Predicted, rendered.Length > 0 ? rendered : null)) return;
-            Post(() => ShowPartial(stream, partial, completion));
+            var live = _focus.Refresh(readHostText: true);
+            Post(() => ShowPartial(stream, partial, completion, live));
         }
         catch (Exception ex)
         {
@@ -91,14 +92,23 @@ public sealed partial class SuggestionCoordinator
     /// Shows a checked partial as a real, acceptable suggestion, so the user can take the first words
     /// the moment they appear. It only ever extends what shows.
     /// </summary>
-    private void ShowPartial(PartialStream stream, string partial, FinalCompletion completion)
+    private void ShowPartial(PartialStream stream, string partial, FinalCompletion completion, FocusedField? live)
     {
         if (stream.Finished || stream.Ct.IsCancellationRequested || _keySequence != stream.Sequence) return;
         bool growing = IsStreaming(stream.RequestId);
         if (_session is not null && !growing) return;
         // A newer partial may have been shown while this one was checked.
         if (!StreamedGhostTextPolicy.IsRenderableExtension(completion.Predicted, growing ? stream.Rendered : null)) return;
-        var field = stream.Field;
+        var style = live is null ? null : StyleFor(live, correction: null);
+        if (live is null || !TypingPrediction.IsSameCaretPlace(stream.Field, live)
+            || SuggestionSessionReconciler.ComparisonNormalized(live.PrecedingText)
+                != SuggestionSessionReconciler.ComparisonNormalized(stream.Field.PrecedingText)
+            || style is null)
+        {
+            if (growing) CancelSession("the streamed suggestion lost its visible anchor");
+            return;
+        }
+        var field = live;
         string identity = FocusIdentity(field);
         if (_focusIdentity.Length > 0 && identity != _focusIdentity) return;
         if (PausedReason() is not null) return;
@@ -120,12 +130,13 @@ public sealed partial class SuggestionCoordinator
         }
         if (IsDismissed(field, completion.Visible)) return;
         var grown = Grown(_session!, completion);
-        if (!_overlay.Update(grown.VisibleText))
+        if (!_overlay.Show(grown.VisibleText, field.CaretRect, style.Value, field))
         {
             CancelSession("the streamed suggestion has no visible layout");
             return;
         }
         _session = grown;
+        _sessionField = field;
         stream.Rendered = completion.Predicted;
         _logger.LogDebug("Streamed suggestion req={ReqId} grew to {Chars} chars.", stream.RequestId, grown.VisibleText.Length);
     }
@@ -171,12 +182,14 @@ public sealed partial class SuggestionCoordinator
             return;
         }
         var final = Grown(current, completion);
-        if (!_overlay.Update(final.VisibleText))
+        var style = StyleFor(field, correction: null);
+        if (style is null || !_overlay.Show(final.VisibleText, field.CaretRect, style.Value, field))
         {
             CancelSession("the finished suggestion has no visible layout");
             return;
         }
         _session = final;
+        _sessionField = field;
         _logger.LogDebug("Final answer req={ReqId} replaced the streamed suggestion ({Chars} chars).", final.RequestId, final.VisibleText.Length);
         PrefetchContinuation(final, atOffer: true);
     }

@@ -66,6 +66,7 @@ public sealed class UiaEditableFieldTests
                                 Assert.NotNull(element);
                                 Assert.Equal(expected, (bool)decide.Invoke(null, [element, element.Current, false])!);
                                 var cached = element.GetUpdatedCache((CacheRequest)makeCache.Invoke(null, null)!);
+                                Assert.Equal(element.Current.IsOffscreen, cached.Cached.IsOffscreen);
                                 Assert.Equal(expected, (bool)decide.Invoke(null, [cached, cached.Cached, true])!);
                             }
                             var secure = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "Password"));

@@ -52,6 +52,9 @@ public sealed record FocusedField
     /// <summary>True if the field is a password field, where suggestions must be suppressed.</summary>
     public required bool IsSecure { get; init; }
 
+    /// <summary>True when the accessibility provider reports that the field is outside the visible viewport.</summary>
+    public bool IsOffscreen { get; init; }
+
     /// <summary>True when a non-empty range of text is selected.</summary>
     public bool HasSelection { get; init; }
 

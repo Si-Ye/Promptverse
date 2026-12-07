@@ -346,6 +346,7 @@ internal sealed class ScriptedEngine : ISuggestionEngine
 {
     public Func<SuggestionRequest, string> Completion { get; set; } = _ => " world again";
     public ConcurrentQueue<SuggestionRequest> Requests { get; } = new();
+    public Action<string>? Partial { get; private set; }
     public bool IsReady { get; set; } = true;
     public bool SpacingIsExact => true;
 
@@ -378,6 +379,7 @@ internal sealed class ScriptedEngine : ISuggestionEngine
         try
         {
             Requests.Enqueue(request);
+            Partial = onPartial;
             await Task.Yield();
             if (Hold is { } hold && Holds(request))
             {

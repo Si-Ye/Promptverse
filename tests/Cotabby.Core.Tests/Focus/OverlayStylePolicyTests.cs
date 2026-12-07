@@ -41,6 +41,7 @@ public sealed class OverlayStylePolicyTests
         Assert.Null(OverlayStylePolicy.StyleFor(mode, field with { CaretRect = ScreenRect.Empty }, false));
         Assert.Null(OverlayStylePolicy.StyleFor(mode, field with { CaretRect = new(9000, 9000, 1, 16) }, false));
         Assert.Null(OverlayStylePolicy.StyleFor(mode, field with { IsSecure = true }, true));
+        Assert.Null(OverlayStylePolicy.StyleFor(mode, field with { IsOffscreen = true }, false));
     }
 
     [Theory]

@@ -154,8 +154,10 @@ public sealed class UiaFocusTracker : IFocusTracker
             if (_flicker.Evaluate(snap?.FieldId ?? elementId, snap is not null) == FocusFlickerGate.Decision.Suppress
                 && held is not null && held.FieldId == elementId)
             {
-                _logger.LogDebug("Focus read failed once on the same field; keeping the last snapshot.");
-                return held;
+                // Text identity may survive one provider flicker; drawing or accepting must not
+                // reuse old geometry when a detailed read cannot establish a visible anchor.
+                _logger.LogDebug("Focus read failed once on the same field; retaining identity only, not drawing geometry.");
+                return readHostText ? null : held;
             }
         }
         return snap;
@@ -230,7 +232,7 @@ public sealed class UiaFocusTracker : IFocusTracker
         [
             AutomationElement.IsEnabledProperty, AutomationElement.ControlTypeProperty,
             AutomationElement.ProcessIdProperty, AutomationElement.NameProperty, AutomationElement.HelpTextProperty,
-            AutomationElement.IsPasswordProperty, AutomationElement.LocalizedControlTypeProperty,
+            AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty, AutomationElement.LocalizedControlTypeProperty,
             AutomationElement.BoundingRectangleProperty, AutomationElement.NativeWindowHandleProperty,
             AutomationElement.ClassNameProperty, AutomationElement.AutomationIdProperty, ValuePattern.IsReadOnlyProperty,
         ];
@@ -403,6 +405,7 @@ public sealed class UiaFocusTracker : IFocusTracker
             IsSingleLine = singleLine,
             IsTextFieldRole = editLike && !IsMultiLineEdit(info, singleLine, text),
             IsSecure = isSecure,
+            IsOffscreen = info.IsOffscreen,
             HasSelection = hasSelection,
             FieldId = fieldId,
             Label = label,

@@ -198,7 +198,9 @@ public sealed partial class SuggestionCoordinator
     /// app, a terminal or a password field: it would be closed with no text and nothing selected.
     /// </summary>
     private static bool IsClosedWhateverIsTyped(FocusedField field, SuggestionSettings settings) =>
-        SuggestionAvailability.DisabledReason(settings, field with { Text = "", CaretOffset = 0, HasSelection = false })
+        // Viewport visibility can change without a key or focus event. It is not a stable
+        // reason to close this field to future typing after the user scrolls back.
+        SuggestionAvailability.DisabledReason(settings, field with { Text = "", CaretOffset = 0, HasSelection = false, IsOffscreen = false })
             is not null;
 
     /// <summary>True when the focused field was last read closed whatever is typed, recently enough to trust.</summary>

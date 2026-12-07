@@ -94,7 +94,9 @@ public sealed partial class SuggestionCoordinator
             await Task.Delay(SessionWatchInterval(shownAt), _clock).ConfigureAwait(false);
             try
             {
-                var live = _focus.Refresh();
+                // A scroll can preserve text, caret offset and keyboard focus. Read the actual
+                // drawing geometry too, including the provider's active caret and visible line.
+                var live = _focus.Refresh(readHostText: true);
                 var watching = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 Post(() =>
                 {
@@ -112,6 +114,29 @@ public sealed partial class SuggestionCoordinator
                             CancelSession("the caret left the suggestion");
                             current = false;
                         }
+                        else if (current && live is not null)
+                        {
+                            var session = _session!;
+                            var style = StyleFor(live, session.Correction);
+                            if (style is null)
+                            {
+                                CancelSession("the suggestion has no trustworthy visible anchor");
+                                current = false;
+                            }
+                            else if (_sessionField is { } previous && GeometryChanged(previous, live))
+                            {
+                                if (!_overlay.Show(session.VisibleText, live.CaretRect, style.Value, live))
+                                {
+                                    CancelSession("the suggestion no longer fits at the visible caret");
+                                    current = false;
+                                }
+                                else
+                                {
+                                    _sessionField = live;
+                                    PublishOffer();
+                                }
+                            }
+                        }
                         watching.SetResult(current);
                     }
                     catch (Exception ex)
@@ -126,6 +151,10 @@ public sealed partial class SuggestionCoordinator
                 // The next check runs as usual, and ends the watch once the suggestion is gone.
                 if (!failedBefore) _logger.LogWarning(ex, "Checking suggestion {ReqId} against the field failed.", requestId);
                 failedBefore = true;
+                Post(() =>
+                {
+                    if (_session?.RequestId == requestId) CancelSession("the visible anchor could not be refreshed");
+                });
             }
         }
     }
@@ -149,6 +178,12 @@ public sealed partial class SuggestionCoordinator
             == SuggestionSessionReconciler.ComparisonNormalized(offeredIn.TrailingText)
         && SuggestionSessionReconciler.FollowsExpected(
             _expectedPreceding, live.PrecedingText, PublishLagChars + _pendingInsertChars);
+
+    private static bool GeometryChanged(FocusedField before, FocusedField after) =>
+        before.CaretRect != after.CaretRect || before.FieldRect != after.FieldRect
+        || before.CaretLineRect != after.CaretLineRect || before.IsSingleLine != after.IsSingleLine
+        || before.HostFontName != after.HostFontName || before.HostFontSizePt != after.HostFontSizePt
+        || before.HostFontWeight != after.HostFontWeight || before.HostIsItalic != after.HostIsItalic;
 
     private bool IsDismissed(FocusedField field, string text) =>
         _dismissals.Suppresses(DismissalScope(field), field.PrecedingText, field.TrailingText, text, Now());

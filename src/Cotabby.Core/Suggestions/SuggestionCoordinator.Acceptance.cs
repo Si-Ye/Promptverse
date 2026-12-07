@@ -135,9 +135,18 @@ public sealed partial class SuggestionCoordinator
 
             // The text goes where the caret is, so it is only sent if the caret is still where the
             // suggestion was shown.
-            var field = _focus.Refresh();
+            FocusedField? field;
+            try { field = _focus.Refresh(readHostText: true); }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "The visible anchor could not be checked before accepting.");
+                AbandonAccept(accepted, "the visible anchor could not be checked before the accept");
+                GiveBackAcceptKey(accepted.Hold, "the visible anchor could not be checked before the accept");
+                return;
+            }
             // Chunks accepted just before this one may not have reached the field yet.
-            if (field is null || !field.IsSameField(accepted.OfferedIn)
+            if (field is null || !TypingPrediction.IsSameCaretPlace(accepted.OfferedIn, field)
+                || StyleFor(field, correction: null) is null
                 || !SuggestionSessionReconciler.FollowsExpected(
                     accepted.ExpectedPreceding, field.PrecedingText, PublishLagChars + accepted.PendingBefore))
             {
@@ -224,7 +233,8 @@ public sealed partial class SuggestionCoordinator
     {
         try
         {
-            if (_focus.Refresh() is not { } field || field.HasSelection)
+            if (_focus.Refresh(readHostText: offered is not null) is not { } field || field.HasSelection
+                || field.IsOffscreen || offered is not null && StyleFor(field, correction) is null)
             {
                 GiveBackAcceptKey(hold, "the word to correct is no longer before the caret");
                 return;
@@ -274,7 +284,7 @@ public sealed partial class SuggestionCoordinator
             if (_session is not { } live || live.RequestId != requestId) return;
             if (after is null || after.CaretRect.IsEmpty)
             {
-                if (_offer is null) CancelSession("the remainder has no usable caret");
+                CancelSession("the remainder has no usable caret");
                 return;
             }
             // A changed title is left for the watch to see, which drops the suggestion.
