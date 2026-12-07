@@ -110,7 +110,15 @@ $install = Join-Path $scratch 'installed'
 $installer = Join-Path $output "Promptverse-0.7.0-beta.1-$Runtime-setup.exe"
 $setup = Start-Process -FilePath $installer -ArgumentList @('/S',('/D=' + $install)) -PassThru -Wait -WindowStyle Hidden
 if ($setup.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $install 'Cotabby.exe'))) { throw 'Silent installation failed' }
-if ((Get-FileHash -LiteralPath $program).Hash -ne (Get-FileHash -LiteralPath (Join-Path $install 'Cotabby.exe')).Hash) { throw 'Installer and portable executable differ' }
+$payloadFiles = @(Get-ChildItem -LiteralPath $portable -Recurse -File)
+foreach ($payloadFile in $payloadFiles) {
+    $relative = [IO.Path]::GetRelativePath($portable,$payloadFile.FullName)
+    $installedFile = Join-Path $install $relative
+    if (-not (Test-Path -LiteralPath $installedFile -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $payloadFile.FullName).Hash -ne (Get-FileHash -LiteralPath $installedFile).Hash) {
+        throw "Installed payload differs from portable payload: $relative"
+    }
+}
 Check-App (Join-Path $install 'Cotabby.exe') 'installed-first-run' 'first'
 Check-App (Join-Path $install 'Cotabby.exe') 'installed-persistence' 'persist' (Join-Path $scratch 'installed-first-run')
 Check-App (Join-Path $install 'Cotabby.exe') 'installed-model' 'model'
@@ -121,5 +129,5 @@ $uninstall = Start-Process -FilePath (Join-Path $install 'Uninstall.exe') -Argum
 $deadline = [DateTime]::UtcNow.AddSeconds(30)
 while ((Test-Path -LiteralPath (Join-Path $install 'Uninstall.exe')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
 if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath (Join-Path $install 'Cotabby.exe')) -or (Test-Path -LiteralPath (Join-Path $install 'Uninstall.exe')) -or -not (Test-Path -LiteralPath $sentinel)) { throw 'Uninstall failed or removed user-created data' }
-$report = [ordered]@{commit=$Commit;runtime=$Runtime;os=[Runtime.InteropServices.RuntimeInformation]::OSDescription;hostArchitecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();shellArchitecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();runnerImage=$env:ImageOS;runnerImageVersion=$env:ImageVersion;checks=$observations;installerExit=$setup.ExitCode;uninstallerExit=$uninstall.ExitCode;userFilePreserved=$true;desktopScope='Disposable CI windows; not local IME or application compatibility acceptance'}
+$report = [ordered]@{commit=$Commit;runtime=$Runtime;os=[Runtime.InteropServices.RuntimeInformation]::OSDescription;hostArchitecture=[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString();shellArchitecture=[Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString();runnerImage=$env:ImageOS;runnerImageVersion=$env:ImageVersion;checks=$observations;installedPayloadFilesMatched=$payloadFiles.Count;installerExit=$setup.ExitCode;uninstallerExit=$uninstall.ExitCode;userFilePreserved=$true;desktopScope='Disposable CI windows; not local IME or application compatibility acceptance'}
 $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $output "$Runtime-verification.json") -Encoding utf8
