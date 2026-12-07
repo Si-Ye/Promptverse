@@ -24,6 +24,7 @@ jobs:
       DOTNET_CLI_HOME: ${{ github.workspace }}/artifacts/cli
       COTABBY_MODELS_DIR: ${{ github.workspace }}/artifacts/models
       COTABBY_DEBUG_LOG: '0'
+      COTABBY_EXPECTED_ARCHITECTURE: ${{ matrix.rid }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
@@ -48,11 +49,11 @@ jobs:
       - name: Restore, build and run every enabled native test
         shell: pwsh
         run: |
-          dotnet restore Cotabby.sln -r '${{ matrix.rid }}' --configfile tools/packaging/NuGet.config
+          dotnet restore Cotabby.sln --configfile tools/packaging/NuGet.config
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet build Cotabby.sln -c Release -r '${{ matrix.rid }}' --no-restore
+          dotnet build Cotabby.sln -c Release --no-restore
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet test Cotabby.sln -c Release -r '${{ matrix.rid }}' --no-build --no-restore --logger 'trx;LogFilePrefix=native-full' --results-directory artifacts/results
+          dotnet test Cotabby.sln -c Release --no-build --no-restore --logger 'trx;LogFilePrefix=native-full' --results-directory artifacts/results
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Make self-contained installer and portable ZIP
         shell: pwsh
@@ -63,7 +64,7 @@ jobs:
         shell: pwsh
         run: |
           $env:COTABBY_TEST_NATIVE_ROOT = "$env:GITHUB_WORKSPACE/artifacts/packages/${{ matrix.rid }}/app/runtimes/${{ matrix.rid }}/native"
-          dotnet test tests/Cotabby.Inference.Tests/Cotabby.Inference.Tests.csproj -c Release -r '${{ matrix.rid }}' --no-build --no-restore --filter 'FullyQualifiedName~LlamaRuntimeCoreModelTests' --logger 'trx;LogFilePrefix=packaged-cpu' --results-directory artifacts/results
+          dotnet test tests/Cotabby.Inference.Tests/Cotabby.Inference.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~LlamaRuntimeCoreModelTests' --logger 'trx;LogFilePrefix=packaged-cpu' --results-directory artifacts/results
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify native first run, cached model, installation and uninstall
         shell: pwsh

@@ -42,6 +42,10 @@ public sealed partial class LlamaRuntimeCoreModelTests : IDisposable
 
     public LlamaRuntimeCoreModelTests()
     {
+        string architecture = "win-" + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+        Console.WriteLine($"Native model test: OS={RuntimeInformation.OSArchitecture}, process={architecture}");
+        if (Environment.GetEnvironmentVariable("COTABBY_EXPECTED_ARCHITECTURE") is { Length: > 0 } expected)
+            Assert.Equal(expected, architecture);
         // Only constructed for a test that is not skipped, so the variable is set.
         var path = Environment.GetEnvironmentVariable(ModelFactAttribute.Variable)!;
         UseCpuBackend();
