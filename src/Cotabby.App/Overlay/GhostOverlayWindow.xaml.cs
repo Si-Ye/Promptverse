@@ -418,11 +418,8 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     /// <summary>Places the overlay, kept inside the work area of the monitor under the caret.</summary>
     private bool Place(double x, double y, double width, double height, ScreenRect area)
     {
-        if (x + width > area.Right) x = area.Right - width - 2;
-        if (x < area.X) x = area.X + 2;
-        if (y + height > area.Bottom) y = _anchor.Y - height - 2;
-        if (y < area.Y) y = area.Y + 2;
-        return OverlayWindowInterop.PlaceTopmost(_source!.Handle, x, y, width, height);
+        if (GhostCardPlacement.Confined(new(x, y, width, height), area, _anchor.Y) is not { } card) return false;
+        return OverlayWindowInterop.PlaceTopmost(_source!.Handle, card.X, card.Y, card.Width, card.Height);
     }
 
     /// <summary>
