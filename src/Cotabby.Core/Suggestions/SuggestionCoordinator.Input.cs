@@ -1,5 +1,6 @@
 using Cotabby.Core.Focus;
 using Cotabby.Core.Input;
+using Cotabby.Core.Support;
 using Microsoft.Extensions.Logging;
 
 namespace Cotabby.Core.Suggestions;
@@ -279,7 +280,15 @@ public sealed partial class SuggestionCoordinator
     /// </summary>
     private bool KeepsPrediction(KeyboardEvent ev) =>
         ev.Kind == KeyKind.Character && !ev.HasNonShiftModifier
+        && !CommitsWordForTypoCheck(ev.Character)
         && _prediction is { } prediction && prediction.Append(ev.Character.ToString(), Now(), _keySequence);
+
+    private bool CommitsWordForTypoCheck(char character) =>
+        _typos is not null && _settings.Typos.SuppressCompletionsOnTypo && _prediction is { } prediction
+        && (char.IsWhiteSpace(character) || char.IsPunctuation(character))
+        // A matching space must still commit the word to the spelling gate. Keeping the old
+        // prediction here would bypass that gate and make the correction depend on decode timing.
+        && CaretWordContext.CommittedWordIn(prediction.Field.PrecedingText + prediction.Typed + character) is not null;
 
     /// <summary>Keeps screen capture running for a field suggestions may appear in, and stops it everywhere else.</summary>
     private void TrackScreen(FocusedField? field, SuggestionSettings? settings = null)

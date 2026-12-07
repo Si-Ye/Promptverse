@@ -173,7 +173,13 @@ internal sealed class FakeHook : IKeyboardHook, IKeyInjector
             ToHost(ev, item.Reported);
             return false;
         }
-        if (_hold.Arrive(item.Key, item.Source == Source.Replay) != KeyRoute.Deliver) return true;
+        var route = _hold.Arrive(item.Key, item.Source == Source.Replay);
+        if (route == KeyRoute.Pass)
+        {
+            ToHost(ev, item.Reported);
+            return false;
+        }
+        if (route != KeyRoute.Deliver) return true;
 
         ev = ev with { IsReplay = item.Source == Source.Replay };
         var args = new KeyEventArgs(ev);

@@ -120,7 +120,8 @@ public sealed class TrayController : IDisposable
             _tray = new TaskbarIcon { Icon = new Icon(icon), ContextMenu = menu, ToolTipText = Branding.Name };
             _tray.TrayLeftMouseUp += (_, _) => SettingsWindow.ShowOrFocus(host);
             // A tray-only app never joins a visual tree, so the icon has to be created explicitly.
-            _tray.ForceCreate();
+            try { _tray.ForceCreate(); }
+            catch { _tray.Dispose(); throw; }
         }
 
         host.SettingsApplied += Refresh;

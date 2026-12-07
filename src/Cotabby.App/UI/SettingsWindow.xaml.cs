@@ -84,7 +84,7 @@ public partial class SettingsWindow : Window
         }, DispatcherPriority.Normal);
     }
 
-    public static void ShowOrFocus(AppHost host)
+    public static SettingsWindow ShowOrFocus(AppHost host)
     {
         if (_instance is null)
         {
@@ -94,6 +94,7 @@ public partial class SettingsWindow : Window
         // Activating a minimized window leaves it minimized.
         if (_instance.WindowState == WindowState.Minimized) _instance.WindowState = WindowState.Normal;
         _instance.Activate();
+        return _instance;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

@@ -66,6 +66,8 @@ public sealed class HookRouter(KeyHold hold)
 
         switch (Hold.Arrive(key, mark == InputMark.Replay))
         {
+            case KeyRoute.Pass:
+                return HookStep.Pass;
             case KeyRoute.Hold:
                 return HookStep.Suppress;
             case KeyRoute.Drop:

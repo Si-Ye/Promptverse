@@ -190,6 +190,36 @@ public sealed class KeyHoldTests
     }
 
     [Fact]
+    public void AGivenBackKeyPrecedesATypedKeyAlreadyQueuedButNotYetHooked()
+    {
+        var m = new Machine();
+        m.Type(Down(VkTab));
+        m.Run();
+        // The physical key is already before the reinjected Tab in the OS queue.
+        m.Type(Down('x'));
+        m.Accepts[0].GiveBackKey();
+        m.Accepts[0].Release();
+        m.Run();
+        Assert.Equal(["Tab↓", "x↓"], m.Host);
+        Assert.Single(m.Accepts);
+    }
+
+    [Fact]
+    public void AGivenBackKeyPrecedesRecalledKeysFromAnEarlierReplayBatch()
+    {
+        var m = new Machine();
+        m.Type(Down(VkTab), Down('x'));
+        m.Run();
+        m.Accepts[0].Release();
+        // A replayed accept begins before the old replay batch has returned in full.
+        var next = m.Hold.Begin(Down(VkTab));
+        next.GiveBackKey();
+        next.Release();
+        m.Run();
+        Assert.Equal(["Tab↓", "x↓"], m.Host);
+    }
+
+    [Fact]
     public void AnAbandonedAccept_WhoseReleaseIsAlreadyHeld_KeepsTheReleaseInItsPlace()
     {
         var m = new Machine();
@@ -427,6 +457,9 @@ public sealed class KeyHoldTests
                 }
                 switch (Hold.Arrive(item.Key, item.Source == Source.Replay))
                 {
+                    case KeyRoute.Pass:
+                        Host.Add(Label(item.Key));
+                        continue;
                     case KeyRoute.Hold:
                         continue;
                     case KeyRoute.Drop:

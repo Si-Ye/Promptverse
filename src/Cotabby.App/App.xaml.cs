@@ -25,6 +25,7 @@ public partial class App : Application
     private AppHost? _host;
     private TrayController? _tray;
     private string? _startupLogPath;
+    private InstanceShutdownSignal? _shutdownSignal;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -38,8 +39,15 @@ public partial class App : Application
         catch (ArgumentException ex)
         {
             // No profile was selected: do not send an invalid isolated launch to the user's log.
-            MessageBox.Show(ex.Message, "Cotabby", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (!e.Args.Contains("--quit", StringComparer.OrdinalIgnoreCase))
+                MessageBox.Show(ex.Message, "Cotabby", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(2);
+            return;
+        }
+        if (profile.QuitRequested)
+        {
+            // No host, model path, log, or settings are opened by a shutdown request.
+            Shutdown(InstanceShutdownSignal.Request(profile) ? 0 : 2);
             return;
         }
         _startupLogPath = profile.LogPath;
@@ -62,6 +70,8 @@ public partial class App : Application
 
         try
         {
+            if (profile.DataDirectory is not null)
+                _shutdownSignal = new InstanceShutdownSignal(profile, () => Dispatcher.BeginInvoke(() => Shutdown()));
             if (profile.DataDirectory is { } directory)
             {
                 Directory.CreateDirectory(directory);
@@ -74,7 +84,11 @@ public partial class App : Application
             var emojiPopup = Realized(new EmojiPopupWindow());
 
             _host = new AppHost(SynchronizationContext.Current!, overlay, macroPreview, emojiPopup, profile.DataDirectory);
-            _tray = new TrayController(_host);
+            try { _tray = new TrayController(_host); }
+            catch (Exception ex)
+            {
+                Log(ex, "The system tray is unavailable; closing the settings window will exit Promptverse.");
+            }
             _host.Coordinator.Start();
         }
         catch (Exception ex)
@@ -90,7 +104,15 @@ public partial class App : Application
 
         _ = _host.LoadCachedModelAsync();
 
-        if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase))
+        if (_tray is null)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                var control = SettingsWindow.ShowOrFocus(_host);
+                control.Closed += (_, _) => Shutdown();
+            }, DispatcherPriority.Background);
+        }
+        else if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase))
         {
             Dispatcher.BeginInvoke(() => SettingsWindow.ShowOrFocus(_host), DispatcherPriority.Background);
         }
@@ -115,6 +137,8 @@ public partial class App : Application
     /// </summary>
     protected override void OnExit(ExitEventArgs e)
     {
+        _shutdownSignal?.Dispose();
+        _shutdownSignal = null;
         try
         {
             _tray?.Dispose();

@@ -37,4 +37,24 @@ public sealed class LaunchProfileTests
     [Fact]
     public void DuplicateProfileArgumentsAreRejected() =>
         Assert.Throws<ArgumentException>(() => LaunchProfile.Parse(["--data-dir=C:\\Synthetic-QA\\one", "--data-dir=C:\\Synthetic-QA\\two"]));
+
+    [Fact]
+    public async Task AQuitRequestReachesOnlyTheMatchingLiveProfile()
+    {
+        var profile = LaunchProfile.Parse(["--quit", "--data-dir=C:\\Synthetic-QA\\" + Guid.NewGuid().ToString("N")]);
+        Assert.True(profile.QuitRequested);
+        Assert.False(InstanceShutdownSignal.Request(profile));
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var signal = new InstanceShutdownSignal(profile, () => received.TrySetResult()))
+        {
+            Assert.False(InstanceShutdownSignal.Request(LaunchProfile.Parse(["--data-dir=C:\\Synthetic-QA\\other-" + Guid.NewGuid().ToString("N")])));
+            Assert.True(InstanceShutdownSignal.Request(profile));
+            await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        Assert.False(InstanceShutdownSignal.Request(profile));
+    }
+
+    [Fact]
+    public void QuitCannotTargetTheDefaultProfile() =>
+        Assert.Throws<ArgumentException>(() => LaunchProfile.Parse(["--quit"]));
 }

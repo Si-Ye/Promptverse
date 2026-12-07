@@ -30,6 +30,9 @@ public enum KeyRoute
     /// handlers nor the host see it, since the host never saw the key go down.
     /// </summary>
     Drop,
+
+    /// <summary>A returned accept key reaches the host without accepting again.</summary>
+    Pass,
 }
 
 /// <summary>Puts key events back into the system input queue.</summary>
@@ -215,7 +218,8 @@ public sealed class KeyHold : IDisposable
         {
             var entry = _items[_start];
             _items[_start++] = default;
-            route = entry.Mark is { Keep: false } mark ? Dropped(mark) : KeyRoute.Deliver;
+            route = entry.PassThrough ? KeyRoute.Pass
+                : entry.Mark is { Keep: false } mark ? Dropped(mark) : KeyRoute.Deliver;
         }
 
         if (--_flightCount == 0)
@@ -323,6 +327,29 @@ public sealed class KeyHold : IDisposable
             {
                 // A release still to come is kept when it arrives. One already gone by unheld is sent here.
                 withRelease = !_awaitingRelease.Contains(ticket);
+            }
+
+            // A later physical key may be ahead of our injection in the OS queue but not have
+            // reached the hook yet. Return through the acknowledged replay queue, so releasing
+            // an apparently empty hold cannot let that key overtake the returned accept.
+            int count = withRelease ? 2 : 1;
+            if (!ticket.Released && ticket.Generation == _generation && _depth > 0
+                && _end - _start + count <= MaxCapacity)
+            {
+                if (_end + count > _items.Length && _start > 0)
+                {
+                    Array.Copy(_items, _start, _items, 0, _end - _start);
+                    _end -= _start;
+                    _start = 0;
+                }
+                if (_end + count > _items.Length)
+                    Array.Resize(ref _items, Math.Min(MaxCapacity, Math.Max(_items.Length * 2, _end + count)));
+                Array.Copy(_items, _start, _items, _start + count, _end - _start);
+                _items[_start] = new Entry(down, null, PassThrough: true);
+                if (withRelease) _items[_start + 1] = new Entry(down with { IsKeyUp = true }, null, PassThrough: true);
+                _end += count;
+                if (_flightCount > 0) _flightStart += count;
+                return;
             }
         }
 
@@ -479,7 +506,7 @@ public sealed class KeyHold : IDisposable
         _end -= count;
     }
 
-    private readonly record struct Entry(RawKey Key, ReleaseMark? Mark);
+    private readonly record struct Entry(RawKey Key, ReleaseMark? Mark, bool PassThrough = false);
 
     /// <summary>The release of a swallowed key. It is dropped unless the key was given back.</summary>
     private sealed class ReleaseMark

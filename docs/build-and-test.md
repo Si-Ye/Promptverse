@@ -37,7 +37,8 @@ $sha = (git rev-parse HEAD).Trim()
 - `windows-2025` 运行 x64，`windows-11-arm` 运行 ARM64；检查 OS、PowerShell 和启动应用的实际架构，不能将模拟运行计作原生通过。
 - 还原公开 NuGet、Release 构建并运行全部启用测试；从固定提交下载公开 Nano 模型并核对长度、SHA256。
 - 制作自包含安装包和完整便携 ZIP，再用包中的 CPU DLL 执行模型回归。
-- 在一次性 runner 上分别启动解压版和安装版的全新独立配置，检查默认值、设置窗口、缓存模型加载及退出，验证安装、卸载和用户哨兵文件保留。
+- 在一次性 runner 上分别正常首启解压版和安装版，观察欢迎及默认值，正常退出后修改合成配置，再重开并检查加载和写回；另验证缓存模型、安装、卸载及用户哨兵文件保留。
+- 显式 profile 的 `--quit` 走 Application.Shutdown；无 Explorer 的独立 Win32 desktop 不切换到前台，验证设置回退关窗、设置保存和整个进程（含键盘线程）退出。异常强停只做一次性子进程清理，不算正常退出通过。
 - artifact 保存二进制、manifest、哈希、TRX 和合成配置启动日志；主程序 ProductVersion 含完整源码 SHA。
 
 `Verify-Packages.ps1` 只允许在一次性 GitHub runner 中执行，不用于本机正式实例。CI 不代表真人 IME、个人应用或屏幕设置的现场验收。失败记录保留，修复后用新提交生成新 run。

@@ -89,10 +89,32 @@ public abstract class CoordinatorHarness : IAsyncDisposable
 
     protected async Task Shown(string text)
     {
-        await Eventually(() => Overlay.Text == text, $"the overlay shows \"{text}\"");
+        try
+        {
+            await Eventually(() => Overlay.Text == text, $"the overlay shows \"{text}\"");
+        }
+        catch (Xunit.Sdk.XunitException ex)
+        {
+            throw new Xunit.Sdk.XunitException(ex.Message + "\nSynthetic coordinator trace:\n"
+                + string.Join('\n', Log.Entries.TakeLast(25).Select(entry => entry.Message)));
+        }
         // Show updates the fake before Present publishes its accept-key offer. A real WPF
         // frame is painted after that dispatcher callback returns; wait for that boundary too.
         await _pump.Drained();
+    }
+
+    protected IDisposable HoldUiCallbacks()
+    {
+        var entered = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        _pump.Post(_ => { entered.Set(); release.Wait(); }, null);
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+        return new ReleaseCallback(release);
+    }
+
+    private sealed class ReleaseCallback(ManualResetEventSlim release) : IDisposable
+    {
+        public void Dispose() => release.Set();
     }
 
     /// <summary>Asserts that nothing shows once the coordinator has finished everything it started.</summary>

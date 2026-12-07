@@ -4,7 +4,7 @@
 
 ## 下载与架构
 
-版本为 **0.7.0-beta.1**。预发行验收后从 [GitHub Releases](https://github.com/Si-Ye/Promptverse/releases) 下载，核对该版 `SHA256SUMS.txt`。尚未发布时可从 [候选 Actions](https://github.com/Si-Ye/Promptverse/actions/workflows/windows-candidate.yml) 下载按完整 Git SHA 命名的产物。
+版本为 **0.7.0-beta.1**。四件下载、完整 Git SHA、`SHA256SUMS.txt` 与实测结果统一列在 [本版发布页](https://github.com/Si-Ye/Promptverse/releases/tag/v0.7.0-beta.1)。开发候选可在 [Actions](https://github.com/Si-Ye/Promptverse/actions/workflows/windows-candidate.yml) 按完整 SHA 查询。
 
 | 文件 | 适用电脑 | 用法 |
 | --- | --- | --- |
@@ -23,6 +23,8 @@ Windows「设置 → 系统 → 系统信息」可查看系统类型。NSIS 安�
 2. 便携包完整解压后运行 `Cotabby.exe`。程序目录可移动，**默认配置和模型仍按下文路径保存**；需要独立数据时使用 [专用配置参数](docs/isolated-profile.md)。
 3. 首次向导可选择并下载模型，也可在「设置 → 引擎」管理。包内不含模型；下载一次后可离线推理。
 4. 程序常驻托盘，左击打开设置，右击可暂停或退出。退出后再替换文件。安装版可从 Windows「已安装的应用」或 `Uninstall.exe` 卸载，保留用户数据与用户创建的文件。
+
+系统暂时没有可用托盘时，程序打开设置窗口作为控制入口；关闭该回退窗口会正常保存并退出，不会留下无控制入口的后台实例。托盘恢复后可重启程序重新注册。
 
 本 Beta 未做代码签名。Windows 若提示未知发布者，请先核对来源和 SHA256：
 

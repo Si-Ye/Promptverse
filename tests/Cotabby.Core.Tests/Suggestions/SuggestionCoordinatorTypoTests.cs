@@ -137,6 +137,33 @@ public sealed class SuggestionCoordinatorTypoTests : CoordinatorHarness
     }
 
     [Fact]
+    public async Task OfferedCorrectionStillArrivesAfterTypingWhileTheUiWasBusy()
+    {
+        using (HoldUiCallbacks()) Type("hello teh ");
+        await Shown("the");
+        Focus.Replace(Fields.Text("other teh ") with { FieldId = "other" });
+        Assert.True(Hook.Press(Keys.Tab()));
+        await HoldEnded();
+        await Settled();
+        Assert.Equal("other teh \t", Focus.Current!.Text);
+        Assert.Empty(Focus.Insertions);
+    }
+
+    [Fact]
+    public async Task ACommittedTypoIsCheckedWhenItsSpaceMatchesAnInFlightPrediction()
+    {
+        Engine.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Engine.Holds = request => request.Prefix == "hello teh";
+        Type("hello teh");
+        await Eventually(() => Engine.Reached.Contains("hello teh"), "the incomplete word's prediction is parked");
+        Type(" ");
+        await KeysHandled();
+        Engine.Hold.SetResult();
+        await Shown("the");
+        Assert.True(Overlay.ShowsCorrection);
+    }
+
+    [Fact]
     public async Task CorrectionTheHostNeverShows_IsNotOfferedAgain()
     {
         Type("hello teh ");

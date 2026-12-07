@@ -5,7 +5,7 @@ using System.Text;
 namespace Cotabby.App.Hosting;
 
 /// <summary>An explicit profile is a complete data boundary; invalid arguments never fall back.</summary>
-internal sealed record LaunchProfile(string? DataDirectory)
+internal sealed record LaunchProfile(string? DataDirectory, bool QuitRequested = false)
 {
     private const string DefaultMutex = "Local\\Cotabby.SingleInstance.{6f3b1d44-2c1b-4d0f-8c3d-2a1f1f7b1b2a}";
 
@@ -17,9 +17,11 @@ internal sealed record LaunchProfile(string? DataDirectory)
     public static LaunchProfile Parse(string[] args)
     {
         string? directory = null;
+        bool quit = false;
         for (int i = 0; i < args.Length; i++)
         {
             string argument = args[i];
+            if (argument.Equals("--quit", StringComparison.OrdinalIgnoreCase)) { quit = true; continue; }
             if (!argument.Equals("--data-dir", StringComparison.OrdinalIgnoreCase)
                 && !argument.StartsWith("--data-dir=", StringComparison.OrdinalIgnoreCase)) continue;
             if (directory is not null) throw new ArgumentException("Specify --data-dir only once.");
@@ -31,6 +33,7 @@ internal sealed record LaunchProfile(string? DataDirectory)
             if (directory == Path.GetPathRoot(directory))
                 throw new ArgumentException("--data-dir must be a dedicated directory, not a drive root.");
         }
-        return new(directory);
+        if (quit && directory is null) throw new ArgumentException("--quit requires an explicit --data-dir.");
+        return new(directory, quit);
     }
 }
