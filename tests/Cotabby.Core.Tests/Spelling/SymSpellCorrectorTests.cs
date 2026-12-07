@@ -142,22 +142,28 @@ public class SymSpellCorrectorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AFailedLoadIsNotRetriedOnEveryLookup(bool throws)
+    public async Task AFailedLoadIsNotRetriedOnEveryLookup(bool throws)
     {
         int calls = 0;
+        var consulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var corrector = new SymSpellCorrector(resourceLoader: _ =>
         {
             Interlocked.Increment(ref calls);
+            consulted.TrySetResult();
             return throws ? throw new IOException("unreadable") : null;
         });
 
+        Assert.Null(corrector.BestCorrection("ciaoo", Italian));
+        // The first background callback must have run before observing its failure backoff.
+        // A busy runner may not schedule it within the old 300 ms observation window.
+        await consulted.Task.WaitAsync(BackgroundLoadTimeout);
         // Keystrokes keep asking well after the first load has failed.
         var until = DateTime.UtcNow + TimeSpan.FromMilliseconds(300);
         while (DateTime.UtcNow < until)
         {
             Assert.Null(corrector.BestCorrection("ciaoo", Italian));
             Assert.True(corrector.IsKnownWord("ciaoo", Italian));
-            Thread.Sleep(5);
+            await Task.Delay(5);
         }
 
         Assert.Equal(1, Volatile.Read(ref calls));

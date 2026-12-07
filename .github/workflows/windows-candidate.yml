@@ -46,27 +46,42 @@ jobs:
           $model = $env:COTABBY_TEST_MODEL_PATH
           Invoke-WebRequest 'https://huggingface.co/mradermacher/Qwen3.5-0.8B-Base-i1-GGUF/resolve/0adcee13f1a32c38fdbdb93e21d57e76b5640836/Qwen3.5-0.8B-Base.i1-Q6_K.gguf' -OutFile $model
           if ((Get-Item -LiteralPath $model).Length -ne 629744512 -or (Get-FileHash -LiteralPath $model).Hash.ToLowerInvariant() -ne 'febd85051361ccb34d0925744c819f9ae0724117e8f946a2852dd0edfa90a5a1') { throw 'Model checksum mismatch' }
-      - name: Restore, build and run every enabled native test
+      - name: Restore and build the native solution
+        id: build
         shell: pwsh
         run: |
           dotnet restore Cotabby.sln --configfile tools/packaging/NuGet.config
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet build Cotabby.sln -c Release --no-restore
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet test Cotabby.sln -c Release --no-build --no-restore --logger 'trx;LogFilePrefix=native-full' --results-directory artifacts/results
+      - name: Run every Core test
+        if: always() && steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-build --no-restore --logger 'trx;LogFilePrefix=native-core' --results-directory artifacts/results
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run every inference and Windows test
+        if: always() && steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          dotnet test tests/Cotabby.Inference.Tests/Cotabby.Inference.Tests.csproj -c Release --no-build --no-restore --logger 'trx;LogFilePrefix=native-inference' --results-directory artifacts/results
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Make self-contained installer and portable ZIP
+        id: packages
+        if: always() && steps.build.outcome == 'success'
         shell: pwsh
         run: |
           if (-not (Test-Path -LiteralPath "${env:ProgramFiles(x86)}/NSIS/makensis.exe")) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
           ./tools/packaging/Build-Packages.ps1 -Runtime '${{ matrix.rid }}' -OutputDirectory "$env:GITHUB_WORKSPACE/artifacts/packages" -Commit '${{ github.sha }}'
       - name: Exercise CPU libraries from the packaged payload
+        if: always() && steps.packages.outcome == 'success'
         shell: pwsh
         run: |
           $env:COTABBY_TEST_NATIVE_ROOT = "$env:GITHUB_WORKSPACE/artifacts/packages/${{ matrix.rid }}/app/runtimes/${{ matrix.rid }}/native"
           dotnet test tests/Cotabby.Inference.Tests/Cotabby.Inference.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~LlamaRuntimeCoreModelTests' --logger 'trx;LogFilePrefix=packaged-cpu' --results-directory artifacts/results
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Verify native first run, cached model, installation and uninstall
+        if: always() && steps.packages.outcome == 'success'
         shell: pwsh
         run: ./tools/packaging/Verify-Packages.ps1 -Runtime '${{ matrix.rid }}' -OutputDirectory "$env:GITHUB_WORKSPACE/artifacts/packages" -ModelPath $env:COTABBY_TEST_MODEL_PATH -Commit '${{ github.sha }}'
       - name: Preserve packages, hashes and verification evidence

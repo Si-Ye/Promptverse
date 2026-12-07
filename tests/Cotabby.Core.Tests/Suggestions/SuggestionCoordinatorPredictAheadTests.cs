@@ -14,7 +14,12 @@ public sealed class SuggestionCoordinatorPredictAheadTests : CoordinatorHarness
 
     private async Task GeneratingFor(string prefix)
     {
-        await Eventually(() => Engine.Reached.Contains(prefix), $"a request for \"{prefix}\" runs");
+        try { await Eventually(() => Engine.Reached.Contains(prefix), $"a request for \"{prefix}\" runs"); }
+        catch (Xunit.Sdk.XunitException ex)
+        {
+            throw new Xunit.Sdk.XunitException(ex.Message + "\nRequests: " + string.Join(" | ", Engine.Requests.Select(r => r.Prefix))
+                + "\nSynthetic coordinator trace:\n" + string.Join('\n', Log.Entries.TakeLast(35).Select(e => e.Message)));
+        }
     }
 
     [Fact]
