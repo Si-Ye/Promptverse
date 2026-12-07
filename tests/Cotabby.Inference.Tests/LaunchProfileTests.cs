@@ -57,4 +57,18 @@ public sealed class LaunchProfileTests
     [Fact]
     public void QuitCannotTargetTheDefaultProfile() =>
         Assert.Throws<ArgumentException>(() => LaunchProfile.Parse(["--quit"]));
+
+    [Fact]
+    public void DefaultDataModelAndLogDirectoriesCannotBecomeIndependentProfiles()
+    {
+        foreach (var folder in new[] { Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData })
+        {
+            string root = Path.Combine(Environment.GetFolderPath(folder), "Cotabby");
+            foreach (string path in new[] { root, root.ToUpperInvariant() + "\\", root + "\\temporary\\..", root + ". ", root + "\\models", root + "\\logs" })
+            {
+                Assert.Throws<ArgumentException>(() => LaunchProfile.Parse(["--data-dir", path]));
+                Assert.Throws<ArgumentException>(() => LaunchProfile.Parse(["--data-dir", path, "--quit"]));
+            }
+        }
+    }
 }

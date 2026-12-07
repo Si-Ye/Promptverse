@@ -13,6 +13,20 @@ public sealed class KeyHoldTests
     private static RawKey Up(char c) => Up((int)c);
 
     [Fact]
+    public void ANewKeyReleasesAnExpiredHoldWhenTimerAndPoolDispatchAreDelayed()
+    {
+        var m = new Machine(dispatchScheduled: false);
+        m.Type(Down(VkTab), Down('x'));
+        m.Run();
+        m.Time.Advance(KeyHold.MaxHold, dispatchTimers: false);
+        m.Type(Down('y'));
+        m.Run();
+        Assert.Equal(["x↓", "y↓"], m.Host);
+        Assert.False(m.Hold.IsHolding);
+        m.Accepts[0].Release();
+    }
+
+    [Fact]
     public void WithoutAHold_EveryKeyIsDeliveredAsTyped()
     {
         var m = new Machine();
@@ -370,9 +384,9 @@ public sealed class KeyHoldTests
     {
         private readonly Queue<(RawKey Key, Source Source, string? Text)> _queue = new();
 
-        public Machine()
+        public Machine(bool dispatchScheduled = true)
         {
-            Hold = new KeyHold(this, Time, schedule: work => work());
+            Hold = new KeyHold(this, Time, schedule: work => { if (dispatchScheduled) work(); });
         }
 
         public enum Source { Typed, Replay, Passed, Inserted }
@@ -478,56 +492,4 @@ public sealed class KeyHoldTests
         }
     }
 
-    /// <summary>A clock whose timers fire when the test moves it past their time.</summary>
-    private sealed class ManualTime : TimeProvider
-    {
-        private readonly List<ManualTimer> _timers = [];
-        private long _now = 1_000_000;
-
-        public override long TimestampFrequency => 1000;
-
-        public override long GetTimestamp() => _now;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new ManualTimer(this, () => callback(state));
-            timer.Change(dueTime, period);
-            _timers.Add(timer);
-            return timer;
-        }
-
-        public void Advance(TimeSpan by)
-        {
-            _now += (long)by.TotalMilliseconds;
-            foreach (var timer in _timers.ToList())
-            {
-                if (timer.DueAt is { } due && due <= _now)
-                {
-                    timer.DueAt = null;
-                    timer.Fire();
-                }
-            }
-        }
-
-        private sealed class ManualTimer(ManualTime time, Action fire) : ITimer
-        {
-            public long? DueAt { get; set; }
-
-            public void Fire() => fire();
-
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                DueAt = dueTime == Timeout.InfiniteTimeSpan ? null : time._now + (long)dueTime.TotalMilliseconds;
-                return true;
-            }
-
-            public void Dispose() => DueAt = null;
-
-            public ValueTask DisposeAsync()
-            {
-                Dispose();
-                return ValueTask.CompletedTask;
-            }
-        }
-    }
 }

@@ -15,7 +15,7 @@ public abstract class CoordinatorHarness : IAsyncDisposable
     private readonly PumpContext _pump = new();
     private readonly SuggestionWorkController _work = new(TimeSpan.FromMilliseconds(5));
 
-    private protected FakeHook Hook { get; } = new();
+    private protected FakeHook Hook { get; }
     private protected FakeFocus Focus { get; } = new();
     private protected ScriptedEngine Engine { get; } = new();
     private protected RecordingOverlay Overlay { get; } = new();
@@ -24,8 +24,10 @@ public abstract class CoordinatorHarness : IAsyncDisposable
     protected bool BatterySaver { get; set; }
 
     protected CoordinatorHarness(
-        TypoCorrectionAdvisor? typos = null, IClipboardReader? clipboard = null, TimeProvider? clock = null)
+        TypoCorrectionAdvisor? typos = null, IClipboardReader? clipboard = null, TimeProvider? clock = null,
+        TimeProvider? keyClock = null)
     {
+        Hook = new FakeHook(keyClock);
         Coordinator = new SuggestionCoordinator(
             Hook, Focus, Engine, Overlay, Focus,
             _work,

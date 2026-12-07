@@ -70,9 +70,9 @@ internal sealed class FakeHook : IKeyboardHook, IKeyInjector
 
     private sealed record Queued(RawKey Key, Source Source, bool Reported, TaskCompletionSource<bool>? Done);
 
-    public FakeHook()
+    public FakeHook(TimeProvider? clock = null)
     {
-        _hold = new KeyHold(this, schedule: work => work());
+        _hold = new KeyHold(this, clock, schedule: work => work());
         var thread = new Thread(Run) { IsBackground = true, Name = "FakeHook input" };
         thread.Start();
         _threadId = thread.ManagedThreadId;

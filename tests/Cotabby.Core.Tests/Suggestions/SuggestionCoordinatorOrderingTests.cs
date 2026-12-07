@@ -1,11 +1,17 @@
 using Cotabby.Core.Input;
 using Cotabby.Core.Suggestions;
+using Cotabby.Core.Tests.Input;
 
 namespace Cotabby.Core.Tests.Suggestions;
 
 /// <summary>Keys and edits that race an accept, and the host-publish wait around them.</summary>
 public sealed class SuggestionCoordinatorOrderingTests : CoordinatorHarness
 {
+    private readonly ManualTime _keyClock;
+
+    public SuggestionCoordinatorOrderingTests() : this(new ManualTime()) { }
+    private SuggestionCoordinatorOrderingTests(ManualTime clock) : base(keyClock: clock) => _keyClock = clock;
+
     [Fact]
     public async Task KeyTypedWhileAnAcceptIsInserting_LandsAfterTheAcceptedText()
     {
@@ -162,7 +168,8 @@ public sealed class SuggestionCoordinatorOrderingTests : CoordinatorHarness
 
         Assert.True(Hook.Press(Keys.Tab()));
         Assert.True(Hook.Press(Keys.Char(' ')));
-        await Task.Delay(1200);
+        _keyClock.Advance(KeyHold.MaxHold);
+        await HoldEnded();
 
         Assert.False(Hook.Press(Keys.Char('x')), "a stuck insertion stops holding keys");
         gate.SetResult();
@@ -234,6 +241,8 @@ public sealed class SuggestionCoordinatorOrderingTests : CoordinatorHarness
         Assert.True(Hook.Press(Keys.Tab()));
         Assert.True(Hook.Press(Keys.Tab()));
         // The second press is held behind the first word until the hold gives up after a second.
+        await Shown(" two three");
+        _keyClock.Advance(KeyHold.MaxHold);
         await Shown(" three");
         gate.SetResult();
 

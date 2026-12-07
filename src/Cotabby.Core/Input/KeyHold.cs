@@ -174,11 +174,24 @@ public sealed class KeyHold : IDisposable
         if (!isReplay && !_engaged) return KeyRoute.Deliver;
         KeyRoute route;
         bool flush;
+        bool deadlinePassed;
         lock (_gate)
         {
+            deadlinePassed = _holdEndsAt != 0 && _clock.GetTimestamp() >= _holdEndsAt;
+            if (_depth > 0 && deadlinePassed)
+            {
+                _logger.LogWarning("An edit held typed keys for longer than {MaxHold}. They go to the host now.", MaxHold);
+                ForceRelease();
+            }
             route = isReplay ? ArriveReplay(out flush) : ArriveTyped(key, out flush);
         }
-        if (flush) _schedule(_flush);
+        // The timer and the pool can both be late under load. An arriving hook event must
+        // release an expired queue itself, retaining replay acknowledgement and key order.
+        if (flush)
+        {
+            if (deadlinePassed) Flush();
+            else _schedule(_flush);
+        }
         return route;
     }
 
@@ -420,6 +433,7 @@ public sealed class KeyHold : IDisposable
         if (_depth > 0 || _end > _start || _sending || _flightCount > 0) return;
         _engaged = false;
         _start = _end = 0;
+        _holdEndsAt = 0;
         // A release that comes once nothing is held passes as typed, as it would have without the hold.
         _awaitingRelease.Clear();
         ArmTimer();

@@ -6,7 +6,7 @@
 & .\Cotabby.exe --data-dir 'C:\Promptverse-QA\profile' --settings
 ```
 
-也支持 `--data-dir=C:\Promptverse-QA\profile`。目录不能是盘符根目录；缺少参数、相对路径和重复参数会直接报错并退出，不会退回正式配置。请只指向专门创建的测试目录，不要指向正式数据目录。
+也支持 `--data-dir=C:\Promptverse-QA\profile`。目录不能是盘符根目录，也不能包含默认 `%APPDATA%\Cotabby`、`%LOCALAPPDATA%\Cotabby` 或位于其内部。大小写、尾斜杠、点路径及已有目录链接按目录元数据规范化后校验；不读取原配置。缺少参数、相对路径和重复参数会直接报错并退出，不会退回正式配置。请只指向专门创建的测试目录。
 
 独立配置下，设置、请求计数、表情使用、加密输入历史和凭据均存放在此目录；日志为 `cotabby.log`，启动阶段失败也写到此处（文件被占用时尝试 `cotabby.crash.log`）。模型仅从 `models` 子目录读取或下载。可以把已有公开 GGUF 模型复制到该子目录，避免再次下载。独立配置不读取原来的模型缓存，也不更改 Windows 登录启动项；详细正文日志强制关闭。
 
