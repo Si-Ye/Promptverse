@@ -87,7 +87,13 @@ public abstract class CoordinatorHarness : IAsyncDisposable
     /// <summary>Waits until the hook holds no keys behind an accept and has none on their way back.</summary>
     protected Task HoldEnded() => Eventually(() => !Hook.IsHolding, "the hook holds no keys");
 
-    protected Task Shown(string text) => Eventually(() => Overlay.Text == text, $"the overlay shows \"{text}\"");
+    protected async Task Shown(string text)
+    {
+        await Eventually(() => Overlay.Text == text, $"the overlay shows \"{text}\"");
+        // Show updates the fake before Present publishes its accept-key offer. A real WPF
+        // frame is painted after that dispatcher callback returns; wait for that boundary too.
+        await _pump.Drained();
+    }
 
     /// <summary>Asserts that nothing shows once the coordinator has finished everything it started.</summary>
     protected async Task StaysHidden()
