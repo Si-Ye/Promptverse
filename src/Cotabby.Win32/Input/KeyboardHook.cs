@@ -142,7 +142,8 @@ public sealed class KeyboardHook : IKeyboardHook
 
             if (_threadId != 0)
             {
-                PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+                if (!PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero) && _thread?.IsAlive == true)
+                    _logger.LogWarning("Stopping the keyboard hook message loop failed: {Error}.", Marshal.GetLastPInvokeError());
             }
             if (_thread?.Join(StopTimeout) == false)
             {
@@ -314,7 +315,8 @@ public sealed class KeyboardHook : IKeyboardHook
             _logger.LogWarning(
                 "Keyboard hook heard no keys while the keyboard was in use. Windows likely removed it after a slow " +
                 "callback, or an elevated window has focus. Reinstalling it.");
-            if (_threadId != 0) PostThreadMessage(_threadId, WM_REINSTALL_HOOK, IntPtr.Zero, IntPtr.Zero);
+            if (_threadId != 0 && !PostThreadMessage(_threadId, WM_REINSTALL_HOOK, IntPtr.Zero, IntPtr.Zero))
+                _logger.LogWarning("Requesting keyboard hook reinstallation failed: {Error}.", Marshal.GetLastPInvokeError());
         }
         catch (Exception ex)
         {

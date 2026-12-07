@@ -74,6 +74,9 @@ function Check-App([string]$Program, [string]$Name, [ValidateSet('first','model'
             if ($quit.ExitCode -ne 0) { throw 'Explicit profile quit request failed' }
         }
         if (-not $process.WaitForExit(15000) -or $process.ExitCode -ne 0) { throw 'Application.Shutdown did not finish normally' }
+        $shutdownLog = Get-Content -LiteralPath $log -Raw -Encoding utf8
+        if ($shutdownLog -match 'Shutdown step failed|Shutdown timed out|Shutdown failed|Disposing the tray icon failed|Keyboard hook thread (did not exit|failed)|Keyboard hook message loop failed|Stopping the keyboard hook message loop failed' -or
+            $shutdownLog -notmatch 'Keyboard hook removed\.') { throw 'Shutdown log did not confirm clean keyboard hook teardown' }
         $settingsFile = Join-Path $profile 'settings.json'
         if (-not (Test-Path -LiteralPath $settingsFile)) { throw 'Shutdown did not persist the isolated settings' }
         $settings = Get-Content -LiteralPath $settingsFile -Raw -Encoding utf8 | ConvertFrom-Json
@@ -81,7 +84,7 @@ function Check-App([string]$Program, [string]$Name, [ValidateSet('first','model'
         if ($Mode -eq 'persist' -and ($settings.InterfaceLanguage -ne 'English' -or $settings.DebounceMs -ne 64 -or $settings.Enabled -or $startupTitle -notmatch 'Settings')) { throw 'Synthetic settings were not loaded and persisted across restart' }
         $runtimeHashes = @{}
         foreach ($file in @('coreclr.dll','wpfgfx_cor3.dll','msvcp140.dll','vcruntime140.dll')) { $runtimeHashes[$file] = (Get-FileHash -LiteralPath (Join-Path (Split-Path $Program -Parent) $file)).Hash.ToLowerInvariant() }
-        $observations.Add([ordered]@{name=$Name;mode=$Mode;program=$Program;startupTitle=$startupTitle;noTrayFallback=$noTray;modelLoaded=$WithModel;exitCode=$process.ExitCode;osMachine=$nativeMachine;processMachine=$processMachine;version=$version;programSha256=(Get-FileHash -LiteralPath $Program).Hash.ToLowerInvariant();assemblySha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path $Program -Parent) 'Cotabby.dll')).Hash.ToLowerInvariant();runtimeSha256=$runtimeHashes;settingsSaved=$true;processAndHookThreadExited=$true;closeMethod=$(if($Mode -eq 'no-tray'){'WM_CLOSE on fallback settings'}else{'--quit via Application.Shutdown'});desktop=$desktopName})
+        $observations.Add([ordered]@{name=$Name;mode=$Mode;program=$Program;startupTitle=$startupTitle;noTrayFallback=$noTray;modelLoaded=$WithModel;exitCode=$process.ExitCode;osMachine=$nativeMachine;processMachine=$processMachine;version=$version;programSha256=(Get-FileHash -LiteralPath $Program).Hash.ToLowerInvariant();assemblySha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path $Program -Parent) 'Cotabby.dll')).Hash.ToLowerInvariant();runtimeSha256=$runtimeHashes;settingsSaved=$true;processAndHookThreadExited=$true;cleanShutdownLog=$true;closeMethod=$(if($Mode -eq 'no-tray'){'WM_CLOSE on fallback settings'}else{'--quit via Application.Shutdown'});desktop=$desktopName})
     } finally {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
         Get-ChildItem -LiteralPath $profile -Filter '*.log' -File | ForEach-Object {
