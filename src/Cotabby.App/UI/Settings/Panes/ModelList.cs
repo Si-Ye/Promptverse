@@ -6,9 +6,11 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using Cotabby.App.Hosting;
 using Cotabby.App.UI.Controls;
+using Cotabby.App.UI.Localization;
 using Cotabby.Core.Models;
 using Cotabby.Inference;
 using Microsoft.Win32;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Settings.Panes;
 
@@ -37,7 +39,6 @@ internal sealed class ModelList : StackPanel
     public ModelList(SettingsContext context)
     {
         _context = context;
-        context.Closed += () => _loading?.Cancel();
         context.OnRefreshWhileVisible(this, Rebuild);
     }
 
@@ -69,13 +70,13 @@ internal sealed class ModelList : StackPanel
     /// <summary>Upstream's Add Your Own and Refresh buttons under the list.</summary>
     private StackPanel Footer()
     {
-        var add = Ui.Button("Add Your Own…", AddOwn);
-        add.ToolTip = "Copy a GGUF model file into the models folder.";
-        var refresh = Ui.Button("Refresh", _context.Refresh);
-        refresh.ToolTip = "Look for model files added to the models folder.";
+        var add = Ui.Button(T("Add Your Own…"), AddOwn);
+        add.ToolTip = T("Copy a GGUF model file into the models folder.");
+        var refresh = Ui.Button(T("Refresh"), _context.Refresh);
+        refresh.ToolTip = T("Look for model files added to the models folder.");
         add.IsEnabled = refresh.IsEnabled = !Busy;
         var footer = _copying
-            ? Ui.Across(add, refresh, Ui.Text("Copying into the models folder…", "Caption"))
+            ? Ui.Across(add, refresh, Ui.Text(T("Copying into the models folder…"), "Caption"))
             : Ui.Across(add, refresh);
         footer.Margin = new Thickness(0, 4, 0, 10);
         return footer;
@@ -96,13 +97,13 @@ internal sealed class ModelList : StackPanel
 
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         names.Children.Add(new TextBlock { Text = model.DisplayName, FontSize = 13, FontWeight = FontWeights.SemiBold });
-        var subtitle = Ui.Text(model.Subtitle, "Caption");
+        var subtitle = Ui.Text(UiLabels.ModelSubtitle(model), "Caption");
         subtitle.Margin = new Thickness(0, 2, 0, 0);
         if (downloadingThis) _status = subtitle;
-        if (downloadingElsewhere) subtitle.Text = onDisk!.StatusText;
+        if (downloadingElsewhere) subtitle.Text = UiLabels.DownloadStatus(onDisk!);
         if (paused is not null)
         {
-            subtitle.Text = paused.StatusText;
+            subtitle.Text = UiLabels.DownloadStatus(paused);
             subtitle.Themed(TextBlock.ForegroundProperty, "OrangeBrush");
         }
         names.Children.Add(subtitle);
@@ -111,17 +112,17 @@ internal sealed class ModelList : StackPanel
         FrameworkElement trailing;
         if (downloadingThis)
         {
-            trailing = Ui.Across(Ui.Button("Pause", Pause), Ui.Button("Cancel", CancelDownload));
+            trailing = Ui.Across(Ui.Button(T("Pause"), Pause), Ui.Button(T("Cancel"), CancelDownload));
         }
         else if (loadingThis)
         {
-            trailing = Ui.Text("Preparing…", "Caption");
+            trailing = Ui.Text(T("Preparing…"), "Caption");
         }
         else if (runtime.IsReady && runtime.ActiveModel?.Id == model.Id)
         {
             // Not always the selected one: power switching falls back to it while the pick is not on disk.
             var check = Ui.Icon("\uE73E", 12);
-            var active = new TextBlock { Text = "Active", FontSize = 12, FontWeight = FontWeights.SemiBold };
+            var active = new TextBlock { Text = T("Active"), FontSize = 12, FontWeight = FontWeights.SemiBold };
             check.Themed(TextBlock.ForegroundProperty, "GreenBrush");
             active.Themed(TextBlock.ForegroundProperty, "GreenBrush");
             trailing = Ui.Across(check, active);
@@ -130,25 +131,25 @@ internal sealed class ModelList : StackPanel
         {
             trailing = setupDownload is not null
                 ? Ui.Across(
-                    Ui.Button("Pause", () => StopSetupDownload(setupDownload, model, discard: false)),
-                    Ui.Button("Cancel", () => StopSetupDownload(setupDownload, model, discard: true)))
-                : Ui.Text("In setup window", "Caption");
+                    Ui.Button(T("Pause"), () => StopSetupDownload(setupDownload, model, discard: false)),
+                    Ui.Button(T("Cancel"), () => StopSetupDownload(setupDownload, model, discard: true)))
+                : Ui.Text(T("In setup window"), "Caption");
         }
         else if (paused is not null)
         {
-            trailing = Ui.Across(Ui.Button("Resume", () => Load(model)), Ui.Button("Cancel", () => Discard(model)));
+            trailing = Ui.Across(Ui.Button(T("Resume"), () => Load(model)), Ui.Button(T("Cancel"), () => Discard(model)));
         }
         else if (!ModelDownloader.IsCached(model))
         {
-            trailing = Ui.Button("Download", () => Load(model));
+            trailing = Ui.Button(T("Download"), () => Load(model));
         }
         else if (selected)
         {
-            trailing = Ui.Button("Load", () => Load(model));
+            trailing = Ui.Button(T("Load"), () => Load(model));
         }
         else
         {
-            trailing = Ui.Text("Downloaded", "Caption");
+            trailing = Ui.Text(T("Downloaded"), "Caption");
         }
         if (!loadingThis && !downloadingElsewhere && ModelDownloader.IsCached(model))
         {
@@ -221,7 +222,7 @@ internal sealed class ModelList : StackPanel
         if (Busy) return;
         if (_context.Host.SelectedModelId != model.Id) _context.Change(s => AppHost.PickModel(s, model.Id));
 
-        var loading = _loading = new CancellationTokenSource();
+        var loading = _loading = CancellationTokenSource.CreateLinkedTokenSource(_context.WindowClosing);
         _downloading = !ModelDownloader.IsCached(model);
         _cancelRequested = false;
         _progress = null;
@@ -253,7 +254,7 @@ internal sealed class ModelList : StackPanel
         }
         catch (Exception ex)
         {
-            _error = "Could not prepare the model. " + ex.Message;
+            _error = T("Could not prepare the model. ") + ex.Message;
         }
         finally
         {
@@ -312,14 +313,14 @@ internal sealed class ModelList : StackPanel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _error = "Could not discard the download. " + ex.Message;
+            _error = T("Could not discard the download. ") + ex.Message;
         }
         if (!Busy) Rebuild();
     }
 
     private Button DeleteButton(CotabbyModel model)
     {
-        var button = new Button { Content = Ui.Icon("\uE74D", 12), ToolTip = "Delete this model file" }.Styled("Btn");
+        var button = new Button { Content = Ui.Icon("\uE74D", 12), ToolTip = T("Delete this model file") }.Styled("Btn");
         button.Click += (_, _) => Delete(model);
         return button;
     }
@@ -333,13 +334,13 @@ internal sealed class ModelList : StackPanel
         if (Busy) return;
         bool loaded = _context.Host.Runtime.ActiveModel?.Id == model.Id;
         string message =
-            $"{model.DisplayName} ({model.ApproxSizeBytes / 1e9:0.0} GB) will be removed from the models folder. "
+            F("{0} ({1:0.0} GB) will be removed from the models folder. ", model.DisplayName, model.ApproxSizeBytes / 1e9)
             + (model.IsCustom
-                ? "Cotabby can't download your own model again, so keep a copy if you may want it back."
-                : "You can download it again later.")
-            + (loaded ? "\n\nIt is loaded now. Cotabby unloads it first, so local suggestions stop until you load another model." : "");
+                ? T("Cotabby can't download your own model again, so keep a copy if you may want it back.")
+                : T("You can download it again later."))
+            + (loaded ? T("\n\nIt is loaded now. Cotabby unloads it first, so local suggestions stop until you load another model.") : "");
         var answer = MessageBox.Show(
-            message, $"Delete {model.DisplayName}?",
+            message, F("Delete {0}?", model.DisplayName),
             MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
         if (answer != MessageBoxResult.OK) return;
 
@@ -351,7 +352,7 @@ internal sealed class ModelList : StackPanel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _error = "Could not delete the model. " + ex.Message;
+            _error = T("Could not delete the model. ") + ex.Message;
         }
         _context.Refresh();
     }
@@ -365,8 +366,8 @@ internal sealed class ModelList : StackPanel
         if (Busy) return;
         var dialog = new OpenFileDialog
         {
-            Title = "Add your own models",
-            Filter = "GGUF models (*.gguf)|*.gguf",
+            Title = T("Add your own models"),
+            Filter = T("GGUF models (*.gguf)") + "|*.gguf",
             Multiselect = true,
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
@@ -382,12 +383,12 @@ internal sealed class ModelList : StackPanel
             var target = System.IO.Path.Combine(folder, name);
             if (File.Exists(target))
             {
-                problems.Add($"{name} is already in the models folder.");
+                problems.Add(F("{0} is already in the models folder.", name));
                 continue;
             }
             if (!IsGguf(source))
             {
-                problems.Add($"{name} is not a GGUF model file.");
+                problems.Add(F("{0} is not a GGUF model file.", name));
                 continue;
             }
             // Copying under another name keeps a half-copied file out of the model list.
@@ -403,7 +404,7 @@ internal sealed class ModelList : StackPanel
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                problems.Add($"Could not copy {name}. {ex.Message}");
+                problems.Add(F("Could not copy {0}. {1}", name, ex.Message));
                 DeleteQuietly(partial);
             }
         }
@@ -442,7 +443,7 @@ internal sealed class ModelList : StackPanel
     {
         if (_status is null || _progressBar is null) return;
         var state = _progress is null ? null : ModelDownloadState.From(_progress);
-        _status.Text = state?.StatusText ?? "Preparing download…";
+        _status.Text = state is null ? T("Preparing download…") : UiLabels.DownloadStatus(state);
         _progressBar.Visibility = Ui.Shown(state?.ProgressFraction is not null);
         _progressBar.Value = state?.ProgressFraction ?? 0;
     }

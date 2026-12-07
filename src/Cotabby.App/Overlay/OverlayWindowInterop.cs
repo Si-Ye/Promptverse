@@ -44,7 +44,7 @@ internal static partial class OverlayWindowInterop
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
 
-    public static void PlaceTopmost(IntPtr hwnd, double x, double y, double width, double height) =>
+    public static bool PlaceTopmost(IntPtr hwnd, double x, double y, double width, double height) =>
         SetWindowPos(hwnd, HWND_TOPMOST, (int)x, (int)y, (int)width, (int)height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
     /// <summary>Moves the window without sizing, showing or activating it.</summary>

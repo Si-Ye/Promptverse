@@ -6,6 +6,25 @@ namespace Cotabby.Core.Tests.Suggestions;
 
 public sealed class CompletionNormalizerTests
 {
+    [Theory]
+    [InlineData("桌面记录", " 今 天 完 成 ， 下 一 步 安 装 Atlas v1.0 。", "今天完成，下一步安装 Atlas v1.0。")]
+    [InlineData("记录如下：", " 安 装 Atlas v1.0 后 重 启 。", "安装 Atlas v1.0 后重启。")]
+    [InlineData("请安装 Atlas v1.0", " ， 然 后 重 启 。", "，然后重启。")]
+    [InlineData("请记录：", " （ 测 试 ） 和 Atlas v1.0 Beta 。", "（测试）和 Atlas v1.0 Beta。")]
+    [InlineData("请记录：", " 𠀀\uFE00\u00A0字\u202F例 。", "𠀀\uFE00字例。")]
+    [InlineData("任务记录：", "继续 检 查\n  窗 户", "继续检查\n  窗户")]
+    [InlineData("任务记录：", "继续　核对记录", "继续　核对记录")]
+    [InlineData("The build is", " ready for Atlas v1.0 Beta.", " ready for Atlas v1.0 Beta.")]
+    public void NormalizationRemovesGeneratedChineseGapsWithoutChangingMixedText(
+        string prefix, string raw, string expected)
+    {
+        var request = new SuggestionRequest
+        {
+            RequestId = "r", Prefix = prefix, Suffix = "", SingleLine = false, MaxTokens = 64,
+        };
+        Assert.Equal(expected, CompletionPipeline.Normalize(raw, "", request).Text);
+    }
+
     private static readonly string Screen = string.Join('\n',
         "Quarterly budget review with Priya on Thursday at the office",
         "Do you want to save changes to the draft",

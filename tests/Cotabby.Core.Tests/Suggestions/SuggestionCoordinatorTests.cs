@@ -1,4 +1,5 @@
 using Cotabby.Core.Input;
+using Cotabby.Core.Overlay;
 using Cotabby.Core.Suggestions;
 
 namespace Cotabby.Core.Tests.Suggestions;
@@ -45,6 +46,19 @@ public sealed class SuggestionCoordinatorTests : CoordinatorHarness
     public void AcceptKey_PassesThroughWithoutASuggestion()
     {
         Assert.False(Hook.Press(Keys.Tab()));
+    }
+
+    [Fact]
+    public async Task InlineLayoutRejected_LeavesTabToTheHost()
+    {
+        Coordinator.Settings = Coordinator.Settings with { DisplayMode = SuggestionDisplayMode.Inline };
+        Overlay.RefusePresentation = true;
+        Type("hello");
+
+        await Eventually(() => Log.Entries.Any(entry => entry.Message.Contains("no visible layout at the caret")),
+            "the inline layout is refused");
+        Assert.False(Hook.Press(Keys.Tab()));
+        Assert.Empty(Focus.Insertions);
     }
 
     [Fact]

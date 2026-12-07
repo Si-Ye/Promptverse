@@ -35,11 +35,12 @@ public sealed class EmojiPickerController : InlineCaptureController
         ITextInserter inserter,
         EmojiPopupWindow popup,
         Dispatcher dispatcher,
-        ILogger<EmojiPickerController> logger)
+        ILogger<EmojiPickerController> logger,
+        string? usageFilePath = null)
         : base(hook, focus, inserter, logger)
     {
         // Commits are recorded inside the keyboard hook, which must never wait on the disk.
-        _usage = new EmojiUsageStore(UsageFilePath, write => RunInBackground("Saving emoji usage", write));
+        _usage = new EmojiUsageStore(usageFilePath ?? UsageFilePath, write => RunInBackground("Saving emoji usage", write));
         _session = new EmojiPickerSession(
             () => new EmojiMatcher(EmojiCatalog.Bundled),
             new DispatchedPanel(popup, dispatcher),

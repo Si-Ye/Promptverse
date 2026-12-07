@@ -33,6 +33,9 @@ public sealed record FocusedField
     /// <summary>True when the host gave no caret rectangle and <see cref="CaretRect"/> is the field's own.</summary>
     public bool CaretIsEstimated { get; init; }
 
+    /// <summary>The source of the insertion rectangle, for diagnosis without recording text.</summary>
+    public CaretGeometrySource CaretSource { get; init; }
+
     /// <summary>Field bounding rectangle in physical pixels.</summary>
     public required ScreenRect FieldRect { get; init; }
 
@@ -111,6 +114,8 @@ public sealed record FocusedField
     /// <summary>True when <paramref name="other"/> is the same field of the same process, whatever its text, title or caret.</summary>
     public bool IsSameField(FocusedField other) => ProcessId == other.ProcessId && FieldId == other.FieldId;
 }
+
+public enum CaretGeometrySource { Unknown, UiaSelection, UiaActiveCaret, UiaAdjacentText }
 
 /// <summary>Screen rectangle in physical pixels.</summary>
 public readonly record struct ScreenRect(double X, double Y, double Width, double Height)

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License AGPL v3" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" /></a>
-  <img alt="C#" src="https://img.shields.io/badge/C%23-.NET%209-512BD4?logo=dotnet&amp;logoColor=white" />
+  <img alt="C#" src="https://img.shields.io/badge/C%23-.NET%2010%20LTS-512BD4?logo=dotnet&amp;logoColor=white" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey" />
 </p>
 
@@ -120,7 +120,10 @@ Every shortcut can be changed under Settings, Shortcuts. Cotabby lives in the sy
 
 ## Install
 
-There is no installer yet, so Cotabby runs from source. You need Windows 10 version 2004 or later on an x64 PC, and the [.NET 9 SDK](https://dotnet.microsoft.com/download).
+There is no installer yet, so Cotabby runs from source. Use an x64 PC with [a version of Windows supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md). Cotabby targets Windows APIs from Windows 10 version 2004 onward.
+
+- Build or run from source with the [.NET 10 SDK (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), which includes the .NET Desktop Runtime.
+- To run an already built `Cotabby.exe`, install the [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
 
 ```powershell
 git clone https://github.com/Msde-7/cotabby-windows.git
@@ -159,7 +162,7 @@ Settings live in `%APPDATA%\Cotabby\settings.json`, models in `%LOCALAPPDATA%\Co
 | Word and phrase acceptance, CJK chunking, trailing space, double tap | Ported |
 | Which keys ask for a new suggestion, with Enter and most shortcuts dismissing it | Ported |
 | Rebindable shortcuts, per-app overrides, global toggle | Ported |
-| Inline ghost text over up to six rows, cut to one row when text follows, and a card under the caret otherwise | Ported |
+| Inline ghost text in the available space, up to six rows. Auto can use a card when inline placement is unavailable, and Inline only offers visible ghost text | Ported |
 | Ghost text in the host's font and size, wrapped inside the field, with Electron editors woken | Ported |
 | Suggestions kept to the conversation they were made for, and refreshed when the text on screen changes | Ported |
 | Emoji picker with skin tone, gender, recents and popularity | Ported |

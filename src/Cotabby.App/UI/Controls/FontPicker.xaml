@@ -1,0 +1,92 @@
+<UserControl x:Class="Cotabby.App.UI.Controls.FontPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Cotabby.App.UI.Localization"
+             Focusable="False"
+             Width="182"
+             FontSize="12">
+    <Grid>
+        <ToggleButton x:Name="Trigger"
+                      Foreground="{DynamicResource TextPrimary}"
+                      Background="{DynamicResource KeycapBg}"
+                      BorderBrush="{DynamicResource CardBorder}"
+                      AutomationProperties.Name="{l:Localized 'Ghost Text Font'}"
+                      IsChecked="{Binding IsOpen, ElementName=FontPopup, Mode=TwoWay}">
+            <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Frame" CornerRadius="6" Padding="10,5"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </ToggleButton.Template>
+            <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Right" Text="&#xE70D;" FontSize="10" Margin="8,0,0,0"
+                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondary}" />
+                <TextBlock x:Name="CurrentFont" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            </DockPanel>
+        </ToggleButton>
+
+        <Popup x:Name="FontPopup" Placement="Bottom" PlacementTarget="{Binding ElementName=Trigger}"
+               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+               Opened="OnOpened" Closed="OnClosed">
+            <Border Margin="0,4,0,0" Width="280" Padding="6" CornerRadius="8"
+                    Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"
+                    KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="OnPopupKeyDown">
+                <DockPanel LastChildFill="True">
+                    <TextBox x:Name="FontSearch" DockPanel.Dock="Top" Margin="0,0,0,5"
+                             Style="{DynamicResource Input}"
+                             Tag="{l:Localized 'Search fonts'}"
+                             AutomationProperties.Name="{l:Localized 'Search fonts'}"
+                             TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown" />
+                    <TextBlock x:Name="EmptyResults" Style="{DynamicResource Caption}"
+                               Margin="8,5,8,7" Text="{l:Localized 'No matching fonts'}"
+                               Visibility="Collapsed" />
+                    <ListBox x:Name="FontList" MaxHeight="230"
+                             Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             PreviewMouseLeftButtonUp="OnFontClicked">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                                <Setter Property="Padding" Value="8,5" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row" Padding="{TemplateBinding Padding}" CornerRadius="5"
+                                                    Background="Transparent">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverBg}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentTint}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

@@ -120,9 +120,13 @@ public sealed partial class SuggestionCoordinator
         }
         if (IsDismissed(field, completion.Visible)) return;
         var grown = Grown(_session!, completion);
+        if (!_overlay.Update(grown.VisibleText))
+        {
+            CancelSession("the streamed suggestion has no visible layout");
+            return;
+        }
         _session = grown;
         stream.Rendered = completion.Predicted;
-        _overlay.Update(grown.VisibleText);
         _logger.LogDebug("Streamed suggestion req={ReqId} grew to {Chars} chars.", stream.RequestId, grown.VisibleText.Length);
     }
 
@@ -167,8 +171,12 @@ public sealed partial class SuggestionCoordinator
             return;
         }
         var final = Grown(current, completion);
+        if (!_overlay.Update(final.VisibleText))
+        {
+            CancelSession("the finished suggestion has no visible layout");
+            return;
+        }
         _session = final;
-        _overlay.Update(final.VisibleText);
         _logger.LogDebug("Final answer req={ReqId} replaced the streamed suggestion ({Chars} chars).", final.RequestId, final.VisibleText.Length);
         PrefetchContinuation(final, atOffer: true);
     }

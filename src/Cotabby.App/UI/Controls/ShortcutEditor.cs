@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using Cotabby.App.Settings;
 using Cotabby.Core.Input;
 using KeyBinding = Cotabby.Core.Input.KeyBinding;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Controls;
 
@@ -40,7 +41,8 @@ internal sealed class GlobalShortcut
     }
 
     public ShortcutAction Action { get; }
-    public string Name => ShortcutConflicts.Name(Action);
+    public string EnglishName => ShortcutConflicts.Name(Action);
+    public string Name => T(EnglishName);
     public KeyBinding Default { get; }
     public Action<AppSettings, KeyBinding> Set { get; }
 
@@ -59,12 +61,10 @@ internal sealed class GlobalShortcut
         {
             return ShortcutResolver.AcceptAllLabel(
                 processName, settings.ShortcutOverrides, settings.AcceptWord, settings.AcceptAll,
-                settings.DoubleTapAcceptsAll) ?? NotSet;
+                settings.DoubleTapAcceptsAll) ?? T("Not set");
         }
-        return Binding(settings) is { IsBound: true } binding ? binding.Label : NotSet;
+        return Binding(settings) is { IsBound: true } binding ? binding.Label : T("Not set");
     }
-
-    private const string NotSet = "Not set";
 
     /// <summary>The name of another shortcut already on this key, or null when the key is free.</summary>
     public string? Conflict(AppSettings settings, KeyBinding candidate) =>
@@ -101,6 +101,8 @@ internal sealed class ShortcutEditor : StackPanel
         _recorder.Recorded += binding => change(s => shortcut.Set(s, binding));
         _reset = Ui.Button("Reset", () => change(s => shortcut.Set(s, shortcut.Default)));
         _clear = Ui.Button("Clear", () => change(s => shortcut.Set(s, KeyBinding.Unbound)));
+        _reset.SetBinding(ContentControl.ContentProperty, Bind("Reset"));
+        _clear.SetBinding(ContentControl.ContentProperty, Bind("Clear"));
         _reset.Margin = _clear.Margin = new Thickness(8, 0, 0, 0);
 
         Children.Add(_recorder);

@@ -9,17 +9,18 @@ namespace Cotabby.App.UI.Settings;
 /// through <see cref="Change"/>, which is ignored while a refresh is setting control
 /// values so that a refresh can never write back.
 /// </summary>
-internal sealed class SettingsContext(AppHost host, Action<SettingsPane> navigate)
+internal sealed class SettingsContext(AppHost host, Action<SettingsPane> navigate, CancellationToken windowClosing)
 {
     private readonly List<Action> _refreshers = [];
     private bool _refreshing;
 
     public AppHost Host => host;
+    public CancellationToken WindowClosing => windowClosing;
 
     /// <summary>The live settings. Never cache this, a reset replaces the instance.</summary>
     public AppSettings Settings => host.Settings;
 
-    /// <summary>Raised when the settings window closes.</summary>
+    /// <summary>Raised when the window closes or replaces its panes after a language change.</summary>
     public event Action? Closed;
 
     public void Navigate(SettingsPane pane) => navigate(pane);

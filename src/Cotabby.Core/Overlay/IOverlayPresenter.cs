@@ -10,12 +10,13 @@ public interface IOverlayPresenter
 {
     /// <summary>
     /// Show ghost text at the given screen rect. Replaces any visible text. The field the anchor was
-    /// read from, when given, lets the ghost take the host's font.
+    /// read from, when given, lets the ghost take the host's font. Returns false if the requested
+    /// presentation has no visible layout. Suggestion callers use the presenter's UI context.
     /// </summary>
-    void Show(string text, ScreenRect anchor, OverlayStyle style = OverlayStyle.Inline, FocusedField? field = null);
+    bool Show(string text, ScreenRect anchor, OverlayStyle style = OverlayStyle.Inline, FocusedField? field = null);
 
-    /// <summary>Update the visible text in place without moving the anchor.</summary>
-    void Update(string text);
+    /// <summary>Update the text at the last anchor. Returns false if nothing can be drawn.</summary>
+    bool Update(string text);
 
     /// <summary>Hide the overlay if visible.</summary>
     void Hide();

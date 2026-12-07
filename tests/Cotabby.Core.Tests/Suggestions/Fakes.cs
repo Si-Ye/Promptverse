@@ -231,12 +231,15 @@ internal sealed class FakeFocus : IFocusTracker, ITextInserter
     /// <summary>When set, a read for the host's text layout throws it, as a host that stopped answering can.</summary>
     public Exception? HostTextReadFailure { get; set; }
 
+    public Func<FocusedField?, FocusedField?>? ReadLayout { get; set; }
+
     public FocusedField? Refresh(bool readHostText = false)
     {
         Interlocked.Increment(ref _refreshes);
         if (!readHostText) return Current;
         if (HostTextReadFailure is { } failure) throw failure;
         Interlocked.Increment(ref _hostTextReads);
+        if (ReadLayout is { } read) return read(Current);
         return HostFontName is { } font ? Current! with { HostFontName = font } : Current;
     }
 
@@ -343,6 +346,8 @@ internal sealed class ScriptedEngine : ISuggestionEngine
     /// <summary>When set, a decode reports its whole text as a partial, then waits here before it finishes.</summary>
     public TaskCompletionSource? Hold { get; set; }
 
+    public bool ReturnEmptyOnCancellation { get; set; }
+
     /// <summary>Which requests <see cref="Hold"/> applies to. All of them by default.</summary>
     public Func<SuggestionRequest, bool> Holds { get; set; } = _ => true;
 
@@ -381,6 +386,7 @@ internal sealed class ScriptedEngine : ISuggestionEngine
                 catch (OperationCanceledException)
                 {
                     Cancelled.Enqueue(request.Prefix);
+                    if (ReturnEmptyOnCancellation) return "";
                     throw;
                 }
                 finally
@@ -460,17 +466,20 @@ internal sealed class RecordingOverlay : IOverlayPresenter
     /// <summary>The field the last suggestion was drawn for.</summary>
     public FocusedField? Field { get; private set; }
 
-    public void Show(string text, ScreenRect anchor, OverlayStyle style = OverlayStyle.Inline, FocusedField? field = null)
+    public bool RefusePresentation { get; set; }
+
+    public bool Show(string text, ScreenRect anchor, OverlayStyle style = OverlayStyle.Inline, FocusedField? field = null)
     {
         Style = style;
         Anchor = anchor;
         Field = field;
-        Update(text);
+        return Update(text);
     }
 
-    public void Update(string text)
+    public bool Update(string text)
     {
-        lock (_gate) _text = text;
+        lock (_gate) _text = RefusePresentation ? "" : text;
+        return !RefusePresentation;
     }
 
     /// <summary>When set, the next Hide throws it after clearing the text.</summary>

@@ -20,14 +20,32 @@ public static class StreamedGhostTextPolicy
     {
         var graphemes = new GraphemeString(text);
         int visible = Math.Clamp(visibleCharacterCount, 0, graphemes.Count);
-        if (visible >= graphemes.Count) return text;
-        var last = graphemes[graphemes.Count - 1];
-        if (!(last.IsLetter || last.IsNumber || last.Is('_') || CaretWordContext.IsConnector(last))) return text;
+        int end = graphemes.Count;
+        while (end > visible && CjkSpacing.IsModelSpace(graphemes[end - 1])) end--;
+        if (end == 0 || !CjkSpacing.MayJoinNext(graphemes[end - 1])) end = graphemes.Count;
+        if (visible >= end) return graphemes.Prefix(end);
+        var last = graphemes[end - 1];
+        if (!(last.IsLetter || last.IsNumber || last.Is('_') || CaretWordContext.IsConnector(last))) return graphemes.Prefix(end);
 
-        int tokenLength = graphemes.SuffixLength(g => !g.IsWhitespace && !g.IsNewline);
-        var first = graphemes[graphemes.Count - tokenLength];
-        if ((last.Is('\'') && first.Is('\'')) || (last.Is('’') && first.Is('‘'))) return text;
-        return graphemes.Prefix(Math.Max(visible, graphemes.Count - tokenLength));
+        int tokenStart = end;
+        while (tokenStart > 0 && graphemes[tokenStart - 1] is { IsWhitespace: false, IsNewline: false }) tokenStart--;
+        var first = graphemes[tokenStart];
+        if ((last.Is('\'') && first.Is('\'')) || (last.Is('’') && first.Is('‘'))) return graphemes.Prefix(end);
+
+        // A Chinese clause can be complete even when the next clause follows without a space.
+        const string clauseEnds = "，、；：" + SentenceBoundaryClassifier.CjkSentenceTerminators;
+        int completed = tokenStart;
+        for (int i = end - 1; i >= tokenStart; i--)
+        {
+            if (!graphemes[i].IsAnyOf(clauseEnds)) continue;
+            completed = i + 1;
+            while (completed < end && graphemes[completed].IsAnyOf(SentenceBoundaryClassifier.ClosingPunctuation))
+            {
+                completed++;
+            }
+            break;
+        }
+        return graphemes.Prefix(Math.Max(visible, completed));
     }
 
     /// <summary>True when <paramref name="candidate"/> is longer than what shows and begins with it.</summary>

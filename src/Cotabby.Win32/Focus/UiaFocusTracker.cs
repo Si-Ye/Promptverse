@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Text;
 using Cotabby.Core.Context;
 using Cotabby.Core.Focus;
+using Cotabby.Core.Overlay;
 using Cotabby.Win32.Interop;
 using Microsoft.Extensions.Logging;
 
@@ -170,13 +171,13 @@ public sealed class UiaFocusTracker : IFocusTracker
         try
         {
             var info = cached ? element.Cached : element.Current;
-            elementId = ReadFieldId(element, info);
+            elementId = ReadFieldId(element, info, out var runtimeId);
             if (!IsEditableField(element, info, cached))
             {
                 PrimeIfDormantRenderer(info);
                 return false;
             }
-            snapshot = BuildSnapshot(element, info, cached, elementId, readHostText);
+            snapshot = BuildSnapshot(element, info, cached, elementId, runtimeId, readHostText);
             return snapshot is not null;
         }
         catch (ElementNotAvailableException) { return false; }
@@ -331,7 +332,7 @@ public sealed class UiaFocusTracker : IFocusTracker
 
     private FocusedField? BuildSnapshot(
         AutomationElement element, AutomationElement.AutomationElementInformation info, bool cached, string fieldId,
-        bool readHostText)
+        int[]? runtimeId, bool readHostText)
     {
         int pid = info.ProcessId;
         var names = ProcessNames.For(pid);
@@ -348,15 +349,33 @@ public sealed class UiaFocusTracker : IFocusTracker
         var (text, caretOffset, hasSelection) = isSecure
             ? (string.Empty, 0, false)
             : ReadTextAndCaret(element, cached, textPattern, caret, fieldId);
-        var caretRect = ReadCaretRect(caret);
         var fieldRect = ToScreenRect(info.BoundingRectangle);
+        // Only the snapshot used to draw a suggestion reads the more expensive geometry paths.
+        var styleCaret = readHostText && !hasSelection && !isSecure ? caret : null;
+        var caretRect = styleCaret is not null && runtimeId is { Length: > 0 }
+            ? UiaActiveCaret.Read(runtimeId) : ScreenRect.Empty;
+        var source = CaretGeometrySource.UiaActiveCaret;
+        if (!FieldReads.IsUsableCaret(caretRect, fieldRect))
+        {
+            caretRect = ReadCaretRect(caret);
+            source = CaretGeometrySource.UiaSelection;
+        }
+        if (!FieldReads.IsUsableCaret(caretRect, fieldRect))
+        {
+            caretRect = ScreenRect.Empty;
+            source = CaretGeometrySource.Unknown;
+        }
+        var sample = styleCaret is null ? default : ReadLineSample(styleCaret, caretRect, fieldRect);
+        if (caretRect.IsEmpty && styleCaret is not null && !sample.LineRect.IsEmpty
+            && !TextDirectionDetector.IsRightToLeft(text[Math.Max(0, caretOffset - 64)..caretOffset]))
+        {
+            caretRect = FieldReads.CaretFromAdjacentText(
+                ReadAdjacentRect(styleCaret, before: true), ReadAdjacentRect(styleCaret, before: false), sample.LineRect, fieldRect);
+            if (!caretRect.IsEmpty) source = CaretGeometrySource.UiaAdjacentText;
+        }
         var ct = info.ControlType;
         bool editLike = ct == ControlType.Edit || ct == ControlType.ComboBox;
         bool singleLine = FieldShape.IsSingleLine(editLike, fieldRect, caretRect);
-        // The font and line sample cost several more round trips, so only the snapshot a suggestion
-        // is drawn from reads them.
-        var styleCaret = readHostText && !hasSelection && !isSecure ? caret : null;
-        var sample = styleCaret is null ? default : ReadLineSample(styleCaret, caretRect, fieldRect);
         var font = styleCaret is null ? default : ReadHostFont(fieldId, styleCaret, sample.Range);
 
         return SmartComposePolicy.Apply(new FocusedField
@@ -367,6 +386,7 @@ public sealed class UiaFocusTracker : IFocusTracker
             CaretOffset = caretOffset,
             CaretRect = caretRect.IsEmpty ? fieldRect : caretRect,
             CaretIsEstimated = caretRect.IsEmpty,
+            CaretSource = source,
             FieldRect = fieldRect,
             IsSingleLine = singleLine,
             IsTextFieldRole = editLike && !IsMultiLineEdit(info, singleLine, text),
@@ -619,9 +639,9 @@ public sealed class UiaFocusTracker : IFocusTracker
         return FieldReads.Union(converted[..count]);
     }
 
-    private static string ReadFieldId(AutomationElement element, AutomationElement.AutomationElementInformation info)
+    private static string ReadFieldId(AutomationElement element, AutomationElement.AutomationElementInformation info, out int[]? runtimeId)
     {
-        int[]? runtimeId = null;
+        runtimeId = null;
         try { runtimeId = element.GetRuntimeId(); }
         catch (Exception) { /* fall through */ }
 
@@ -634,10 +654,29 @@ public sealed class UiaFocusTracker : IFocusTracker
     {
         try
         {
-            if (caret?.GetBoundingRectangles() is { Length: > 0 } rects) return ToScreenRect(rects[^1]);
+            if (caret?.GetBoundingRectangles() is { Length: > 0 } rects)
+            {
+                return FieldReads.NormalizeCaret(ToScreenRect(rects[^1]));
+            }
         }
         catch (Exception) { /* fall through */ }
         return ScreenRect.Empty;
+    }
+
+    private static ScreenRect ReadAdjacentRect(TextPatternRange caret, bool before)
+    {
+        try
+        {
+            var neighbor = caret.Clone();
+            var endpoint = before ? TextPatternRangeEndpoint.Start : TextPatternRangeEndpoint.End;
+            int distance = before ? -1 : 1;
+            if (neighbor.MoveEndpointByUnit(endpoint, TextUnit.Character, distance) != distance) return ScreenRect.Empty;
+            string text = neighbor.GetText(8);
+            if (string.IsNullOrWhiteSpace(text) || text.Contains('\r') || text.Contains('\n')
+                || TextDirectionDetector.IsRightToLeft(text)) return ScreenRect.Empty;
+            return neighbor.GetBoundingRectangles() is { Length: 1 } rects ? ToScreenRect(rects[0]) : ScreenRect.Empty;
+        }
+        catch (Exception) { return ScreenRect.Empty; }
     }
 
     private static ScreenRect ToScreenRect(System.Windows.Rect r) =>

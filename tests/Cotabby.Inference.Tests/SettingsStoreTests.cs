@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using System.Text.Json;
 using Cotabby.App.Settings;
 using Cotabby.Core.Input;
@@ -15,6 +16,65 @@ public sealed class SettingsStoreTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+    }
+
+    [Theory]
+    [InlineData("zh-CN", "zh-Hans")]
+    [InlineData("zh-SG", "zh-Hans")]
+    [InlineData("zh-Hans", "zh-Hans")]
+    [InlineData("zh-TW", "en")]
+    [InlineData("en-US", "en")]
+    [InlineData("ja-JP", "en")]
+    public void LegacySettings_FollowTheSystemDisplayLanguage(string systemCulture, string expected)
+    {
+        File.WriteAllText(_store.Path, """{"Languages":["English"]}""");
+
+        var settings = _store.Load();
+
+        Assert.Equal(InterfaceLanguage.System, settings.InterfaceLanguage);
+        Assert.Equal(expected, UiCulture.Resolve(settings.InterfaceLanguage, CultureInfo.GetCultureInfo(systemCulture)).Name);
+    }
+
+    [Theory]
+    [InlineData(InterfaceLanguage.SimplifiedChinese, "en-US", "zh-Hans", "English")]
+    [InlineData(InterfaceLanguage.English, "zh-CN", "en", "Simplified Chinese")]
+    public void InterfaceLanguage_ReloadsIndependentlyOfWritingLanguages(
+        InterfaceLanguage choice, string systemCulture, string expected, string writingLanguage)
+    {
+        _store.Save(new AppSettings { InterfaceLanguage = choice, Languages = [writingLanguage] });
+
+        var restarted = SettingsStore.InDirectory(_directory).Load();
+
+        Assert.Equal(choice, restarted.InterfaceLanguage);
+        Assert.Equal(expected, UiCulture.Resolve(restarted.InterfaceLanguage, CultureInfo.GetCultureInfo(systemCulture)).Name);
+        Assert.Equal(new[] { writingLanguage }, restarted.Languages);
+        Assert.Equal(new[] { writingLanguage }, restarted.ToSuggestionSettings().Languages);
+    }
+
+    [Theory]
+    [InlineData("99")]
+    [InlineData("\"FutureLanguage\"")]
+    [InlineData("null")]
+    public void UnknownInterfaceLanguage_FallsBackWithoutLosingOtherPreferences(string value)
+    {
+        File.WriteAllText(_store.Path, $$"""{"InterfaceLanguage":{{value}},"Enabled":false}""");
+
+        var settings = _store.Load();
+
+        Assert.Equal(InterfaceLanguage.System, settings.InterfaceLanguage);
+        Assert.False(settings.Enabled);
+    }
+
+    [Theory]
+    [InlineData("""{"Enabled":false}""", "")]
+    [InlineData("""{"GhostFontFamily":null}""", "")]
+    [InlineData("""{"GhostFontFamily":"Consolas"}""", "Consolas")]
+    public void GhostFont_UsesAutomaticForLegacySettingsAndReloadsExplicitFamily(string json, string expected)
+    {
+        File.WriteAllText(_store.Path, json);
+        _store.Save(_store.Load());
+
+        Assert.Equal(expected, SettingsStore.InDirectory(_directory).Load().GhostFontFamily);
     }
 
     [Fact]

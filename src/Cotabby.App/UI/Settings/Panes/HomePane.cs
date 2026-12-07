@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Cotabby.App.UI.Controls;
 using Cotabby.Core.Macros;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Settings.Panes;
 
@@ -16,7 +17,7 @@ internal static class HomePane
         var status = new StatusLine();
         var words = Ui.Text("", "Mono");
         // The switch sits beside the status, as on upstream's power card.
-        var enabled = new CheckBox { ToolTip = "Turn Cotabby on or off everywhere" }.Styled("Toggle");
+        var enabled = new CheckBox { ToolTip = T("Turn Promptverse on or off everywhere") }.Styled("Toggle");
         enabled.Click += (_, _) => context.Change(s => s.Enabled = enabled.IsChecked == true);
         context.OnRefresh(() =>
         {
@@ -26,17 +27,16 @@ internal static class HomePane
             words.Text = $"{context.Host.Coordinator.Metrics.WordsAccepted:N0}";
         });
 
-        return new SettingsPane("Home", "\uE80F", "Overview and status",
-            new SettingsCard(null, Rows.Custom(Branding.Identity("Write faster, everywhere you type."))),
-            new SettingsCard("Status",
-                r.Labeled("Cotabby",
-                    "Suggests the next words as you type in any app. Press your accept key to take them. "
-                    + "The switch turns it on or off everywhere.",
+        return new SettingsPane(T("Home"), "\uE80F", T("Overview and status"),
+            new SettingsCard(null, Rows.Custom(Branding.Identity(T("Write faster, everywhere you type.")))),
+            new SettingsCard(T("Status"),
+                r.Labeled(Branding.Name,
+                    T("Suggests the next words as you type in any app. Press your accept key to take them. The switch turns it on or off everywhere."),
                     Ui.Across(status, enabled))
                     .Tagged("enable disable on off toggle pause resume active status power"),
-                r.Labeled("Words Completed", "Words you have accepted from suggestions so far.", words)),
-            new SettingsCard("Quick Settings", Rows.Custom(QuickLinks(context, otherPanes))),
-            new SettingsCard("Macros", Rows.Custom(MacroReference())));
+                r.Labeled(T("Words Completed"), T("Words you have accepted from suggestions so far."), words)),
+            new SettingsCard(T("Quick Settings"), Rows.Custom(QuickLinks(context, otherPanes))),
+            new SettingsCard(T("Macros"), Rows.Custom(MacroReference())));
     }
 
     private static UniformGrid QuickLinks(SettingsContext context, IReadOnlyList<SettingsPane> panes)
@@ -70,7 +70,7 @@ internal static class HomePane
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
             MinHeight = 44,
-            Children = { chevron, Ui.Text("All macros") },
+            Children = { chevron, Ui.Text(T("All macros")) },
         };
         chevron.Margin = new Thickness(2, 0, 10, 0);
         var body = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
@@ -89,10 +89,10 @@ internal static class HomePane
     {
         foreach (var group in MacroReferenceCatalog.Build(MacroEngine.Standard()))
         {
-            var title = new TextBlock { Text = group.Title, FontSize = 13, FontWeight = FontWeights.SemiBold };
+            var title = new TextBlock { Text = T(group.Title), FontSize = 13, FontWeight = FontWeights.SemiBold };
             title.Margin = new Thickness(0, 10, 0, 2);
             body.Children.Add(title);
-            body.Children.Add(Ui.Text(group.Summary, "Caption"));
+            body.Children.Add(Ui.Text(T(group.Summary), "Caption"));
             foreach (var example in group.Examples)
             {
                 var input = Ui.Text("/" + example.Input, "Mono");

@@ -5,6 +5,7 @@ using System.Windows.Media;
 using Cotabby.App.Settings;
 using Cotabby.App.UI.Controls;
 using Cotabby.Core.Emoji;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Settings.Panes;
 
@@ -29,36 +30,35 @@ internal static class EmojiPane
     public static SettingsPane Build(Rows r)
     {
         var context = r.Context;
-        return new SettingsPane("Emoji & Macros", "\uE76E", "The inline emoji picker and slash macros",
-            new SettingsCard("Emoji Picker",
-                r.Toggle("Inline Emoji Picker",
-                    "Type a name like :smile to search inline, then press your accept-word shortcut "
-                    + "to insert the selected emoji.",
+        return new SettingsPane(T("Emoji & Macros"), "\uE76E", T("The inline emoji picker and slash macros"),
+            new SettingsCard(T("Emoji Picker"),
+                r.Toggle(T("Inline Emoji Picker"),
+                    T("Type a name like :smile to search inline, then press your accept-word shortcut to insert the selected emoji."),
                     s => s.EmojiPickerEnabled, (s, v) => s.EmojiPickerEnabled = v)
                     .Tagged("smile colon emoticon face symbol")),
-            new SettingsCard("Suggestions",
-                r.Labeled("Skin Tone",
-                    "For non-default tones, suggestions show your selected tone first and keep the default emoji next.",
+            new SettingsCard(T("Suggestions"),
+                r.Labeled(T("Skin Tone"),
+                    T("For non-default tones, suggestions show your selected tone first and keep the default emoji next."),
                     GlyphPicker(context, Enum.GetValues<EmojiSkinTone>(),
-                        tone => (tone.SampleGlyph(), $"{tone.DisplayName()} skin tone", SkinToneColors[(int)tone]),
+                        tone => (tone.SampleGlyph(), F("{0} skin tone", T(tone.DisplayName())), SkinToneColors[(int)tone]),
                         s => s.EmojiSkinTone, (s, v) => s.EmojiSkinTone = v))
                     .Tagged("color complexion"),
-                r.Labeled("People Emoji Style",
-                    "Choose person, man, or woman variants when an emoji offers them.",
+                r.Labeled(T("People Emoji Style"),
+                    T("Choose person, man, or woman variants when an emoji offers them."),
                     GlyphPicker(context, Enum.GetValues<EmojiGender>(),
-                        gender => (gender.SampleGlyph(), $"{gender.DisplayName()} variant", null),
+                        gender => (gender.SampleGlyph(), F("{0} variant", T(gender.DisplayName())), null),
                         s => s.EmojiGender, (s, v) => s.EmojiGender = v))
                     .Tagged("gender person man woman neutral default"),
-                r.Action("Emoji History",
-                    "Forget recently and frequently used emoji so the picker ranks from scratch.",
-                    "Clear History", () => context.Host.EmojiPicker.ClearHistory())
+                r.Action(T("Emoji History"),
+                    T("Forget recently and frequently used emoji so the picker ranks from scratch."),
+                    T("Clear History"), () => context.Host.EmojiPicker.ClearHistory())
                     .Tagged("recent recents reset frequently used"))
                 .VisibleWhen(s => s.EmojiPickerEnabled),
-            new SettingsCard("Macros",
-                r.Toggle("Inline Macros",
-                    "Type / then a macro: dates (today, tmrw, next-fri), math (5+5=), units (10km to mi), "
-                    + "currency ($100 to eur), or random (dice, random(1,6)). "
-                    + "Then press your accept-word shortcut to insert the result.",
+            new SettingsCard(T("Macros"),
+                r.Toggle(T("Inline Macros"),
+                    T("Type / then a macro: dates (today, tmrw, next-fri), math (5+5=), units (10km to mi), "
+                        + "currency ($100 to eur), or random (dice, random(1,6)). "
+                        + "Then press your accept-word shortcut to insert the result."),
                     s => s.MacrosEnabled, (s, v) => s.MacrosEnabled = v)
                     .Tagged("macro math convert currency date random expansion slash snippet formula calculator")));
     }

@@ -5,11 +5,13 @@ using Cotabby.App.Hosting;
 using Cotabby.App.Settings;
 using Cotabby.App.UI;
 using Cotabby.App.UI.Controls;
+using Cotabby.App.UI.Localization;
 using Cotabby.App.UI.Settings.Panes;
 using Cotabby.Core.Models;
 using Cotabby.Core.Suggestions;
 using Cotabby.Inference;
 using H.NotifyIcon;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.Tray;
 
@@ -22,36 +24,34 @@ public sealed class TrayController : IDisposable
     private const string CustomLengthTag = "custom";
 
     private readonly AppHost _host;
-    private readonly TaskbarIcon _tray;
+    private readonly TaskbarIcon? _tray;
     private readonly MenuItem _statusItem = new() { IsEnabled = false };
     private readonly MenuItem _wordCountItem = new() { IsEnabled = false };
-    private readonly MenuItem _enabledItem = new() { Header = "Enabled", IsCheckable = true };
-    private readonly MenuItem _pauseMenu = new() { Header = "Pause" };
-    private readonly MenuItem _resumeItem = new() { Header = "Resume" };
-    private readonly MenuItem _clipboardItem = new() { Header = "Include Clipboard Context", IsCheckable = true };
-    private readonly MenuItem _screenItem = new() { Header = "Use Screen Context", IsCheckable = true };
-    private readonly MenuItem _engineMenu = new() { Header = "Engine" };
-    private readonly MenuItem _modelMenu = new() { Header = "Model" };
-    private readonly MenuItem _lengthMenu = new() { Header = "Completion length" };
+    private readonly MenuItem _enabledItem = Item("Enabled", checkable: true);
+    private readonly MenuItem _pauseMenu = Item("Pause");
+    private readonly MenuItem _resumeItem = Item("Resume");
+    private readonly MenuItem _clipboardItem = Item("Include Clipboard Context", checkable: true);
+    private readonly MenuItem _screenItem = Item("Use Screen Context", checkable: true);
+    private readonly MenuItem _engineMenu = Item("Engine");
+    private readonly MenuItem _modelMenu = Item("Model");
+    private readonly MenuItem _lengthMenu = Item("Completion length");
     private readonly MenuItem _customLengthItem = new() { Tag = CustomLengthTag };
-    private string? _statusOverride;
+    private FormattableString? _statusOverride;
 
     public TrayController(AppHost host)
+        : this(host, registerIcon: true)
+    {
+    }
+
+    internal TrayController(AppHost host, bool registerIcon)
     {
         _host = host;
-        _tray = new TaskbarIcon { ToolTipText = "Cotabby" };
-        using (var icon = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/Cotabby.ico"))!.Stream)
-        {
-            _tray.Icon = new Icon(icon);
-        }
-        // A tray-only app never joins a visual tree, so the icon has to be created explicitly.
-        _tray.ForceCreate();
 
         _enabledItem.Click += (_, _) => host.Update(s => s.Enabled = _enabledItem.IsChecked);
         _resumeItem.Click += (_, _) => host.Update(s => s.Pause = null);
         foreach (var duration in Enum.GetValues<PauseDuration>())
         {
-            var item = new MenuItem { Header = PauseState.MenuLabel(duration) };
+            var item = Item(PauseState.MenuLabel(duration));
             item.Click += (_, _) => host.Update(s => s.Pause = PauseState.For(duration, DateTimeOffset.Now));
             _pauseMenu.Items.Add(item);
         }
@@ -61,21 +61,23 @@ public sealed class TrayController : IDisposable
         if (!host.ScreenContextAvailable)
         {
             _screenItem.IsEnabled = false;
-            _screenItem.Header = "Use Screen Context (unavailable)";
-            _screenItem.ToolTip = "Windows has no text recognition language installed for your languages.";
+            _screenItem.SetBinding(HeaderedItemsControl.HeaderProperty, Bind("Use Screen Context (unavailable)"));
+            _screenItem.SetBinding(FrameworkElement.ToolTipProperty,
+                Bind("Windows has no text recognition language installed for your languages."));
             ToolTipService.SetShowOnDisabled(_screenItem, true);
         }
 
         foreach (var (engine, label) in new[] { (EngineKind.Local, "Local Model"), (EngineKind.Endpoint, "OpenAI-Compatible Endpoint") })
         {
-            var item = new MenuItem { Header = label, Tag = engine.ToString() };
+            var item = Item(label);
+            item.Tag = engine.ToString();
             item.Click += (_, _) => host.Update(s => s.Engine = engine);
             _engineMenu.Items.Add(item);
         }
 
         foreach (var preset in WordCountPreset.All)
         {
-            var item = new MenuItem { Header = preset.Label, Tag = preset.Id };
+            var item = new MenuItem { Tag = preset.Id };
             item.Click += (_, _) => host.Update(s =>
             {
                 s.CompletionLengthPreset = preset.Id;
@@ -87,17 +89,17 @@ public sealed class TrayController : IDisposable
         _customLengthItem.Click += (_, _) => host.Update(s => s.UseCustomWordRange = true);
         _lengthMenu.Items.Add(_customLengthItem);
 
-        var settingsItem = new MenuItem { Header = "Settings…" };
+        var settingsItem = Item("Settings…");
         settingsItem.Click += (_, _) => SettingsWindow.ShowOrFocus(host);
-        var welcomeItem = new MenuItem { Header = "Run welcome again…" };
+        var welcomeItem = Item("Run welcome again…");
         welcomeItem.Click += (_, _) => WelcomeWindow.ShowFor(host);
-        var reportItem = new MenuItem { Header = "Report a Bug…" };
+        var reportItem = Item("Report a Bug…");
         reportItem.Click += (_, _) => BugReport.Open(host);
-        var versionItem = new MenuItem { Header = $"Cotabby {Branding.Version}", IsEnabled = false };
-        var quitItem = new MenuItem { Header = "Quit Cotabby" };
+        var versionItem = new MenuItem { Header = $"{Branding.Name} {Branding.Version}", IsEnabled = false };
+        var quitItem = Item("Quit Promptverse");
         quitItem.Click += (_, _) => Application.Current.Shutdown();
 
-        var menu = new ContextMenu();
+        var menu = Menu = new ContextMenu();
         foreach (var item in new Control[]
                  {
                      _statusItem, _wordCountItem, new Separator(),
@@ -112,22 +114,37 @@ public sealed class TrayController : IDisposable
         }
         // Refreshing on open keeps a pause that expired in the background from showing as active.
         menu.Opened += (_, _) => Refresh(menuOpen: true);
-        _tray.ContextMenu = menu;
-        _tray.TrayLeftMouseUp += (_, _) => SettingsWindow.ShowOrFocus(host);
+        if (registerIcon)
+        {
+            using var icon = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/Cotabby.ico"))!.Stream;
+            _tray = new TaskbarIcon { Icon = new Icon(icon), ContextMenu = menu, ToolTipText = Branding.Name };
+            _tray.TrayLeftMouseUp += (_, _) => SettingsWindow.ShowOrFocus(host);
+            // A tray-only app never joins a visual tree, so the icon has to be created explicitly.
+            _tray.ForceCreate();
+        }
 
         host.SettingsApplied += Refresh;
         host.ModelStatusChanged += SetStatus;
         Refresh();
     }
 
+    internal ContextMenu Menu { get; }
+
+    private static MenuItem Item(string english, bool checkable = false)
+    {
+        var item = new MenuItem { IsCheckable = checkable };
+        item.SetBinding(HeaderedItemsControl.HeaderProperty, Bind(english));
+        return item;
+    }
+
     /// <summary>Shows a transient status such as a load failure. Null returns to the normal status.</summary>
-    private void SetStatus(string? text) => Application.Current.Dispatcher.BeginInvoke(() =>
+    private void SetStatus(FormattableString? text) => Application.Current.Dispatcher.BeginInvoke(() =>
     {
         _statusOverride = text;
         Refresh();
     });
 
-    private void Refresh() => Refresh(_tray.ContextMenu?.IsOpen == true);
+    private void Refresh() => Refresh(Menu.IsOpen);
 
     private void Refresh(bool menuOpen)
     {
@@ -135,11 +152,13 @@ public sealed class TrayController : IDisposable
         bool paused = settings.Pause?.IsActive(DateTimeOffset.Now) == true;
         bool local = settings.Engine == EngineKind.Local;
 
-        _statusItem.Header = _statusOverride ?? _host.Status().Text;
-        _tray.ToolTipText = $"Cotabby · {_statusItem.Header}";
+        _statusItem.Header = _statusOverride is { } message
+            ? F(message.Format, message.GetArguments())
+            : _host.Status().Text;
+        if (_tray is not null) _tray.ToolTipText = $"{Branding.Name} · {_statusItem.Header}";
 
         long words = _host.Coordinator.Metrics.WordsAccepted;
-        _wordCountItem.Header = $"{words:N0} words completed";
+        _wordCountItem.Header = F("{0:N0} words completed", words);
         _wordCountItem.Visibility = Ui.Shown(settings.ShowTrayWordCount && words > 0);
 
         _enabledItem.IsChecked = settings.Enabled;
@@ -155,7 +174,11 @@ public sealed class TrayController : IDisposable
         if (local && (menuOpen || _modelMenu.Items.Count == 0)) RebuildModelMenu();
 
         var (low, high) = WordCountPreset.Clamp(settings.CustomLowWords, settings.CustomHighWords);
-        _customLengthItem.Header = $"Custom ({low}–{high} words)";
+        foreach (var (item, preset) in _lengthMenu.Items.OfType<MenuItem>().Zip(WordCountPreset.All))
+        {
+            item.Header = UiLabels.WordRange(preset);
+        }
+        _customLengthItem.Header = F("Custom ({0}–{1} words)", low, high);
         Check(_lengthMenu, settings.UseCustomWordRange ? CustomLengthTag : settings.CompletionLengthPreset);
     }
 
@@ -165,14 +188,14 @@ public sealed class TrayController : IDisposable
         _modelMenu.Items.Clear();
         foreach (var model in ModelCatalog.Available())
         {
-            var item = new MenuItem { Header = model.DisplayName, ToolTip = model.Subtitle, Tag = model.Id };
+            var item = new MenuItem { Header = model.DisplayName, ToolTip = UiLabels.ModelSubtitle(model), Tag = model.Id };
             item.Click += (_, _) => SwitchModel(model.Id);
             _modelMenu.Items.Add(item);
         }
         // The check follows the model that actually runs, which power switching may have chosen.
         Check(_modelMenu, _host.EffectiveModelId);
 
-        var folderItem = new MenuItem { Header = "Open Models Folder" };
+        var folderItem = Item("Open Models Folder");
         folderItem.Click += (_, _) => EnginePane.OpenModelsFolder();
         _modelMenu.Items.Add(new Separator());
         _modelMenu.Items.Add(folderItem);
@@ -202,6 +225,6 @@ public sealed class TrayController : IDisposable
     {
         _host.SettingsApplied -= Refresh;
         _host.ModelStatusChanged -= SetStatus;
-        _tray.Dispose();
+        _tray?.Dispose();
     }
 }

@@ -17,14 +17,14 @@ public sealed partial class SuggestionCoordinator
     });
 
     /// <param name="requiresTextChange">Wait until the text differs from the baseline, as after a correction.</param>
-    private void SchedulePrediction(char? typed, bool requiresTextChange = false)
+    private void SchedulePrediction(char? typed, bool requiresTextChange = false, bool chineseImeCommit = false)
     {
         CancelPrewarm();
         _prediction = null;
         var work = new PredictionWork(
             NewRequestId("req_"), _settings,
             new PublishWait(_publishBaseline, _expectedDelta, typed, requiresTextChange, _publishAwaitsChange),
-            _keySequence, _clock.GetTimestamp());
+            _keySequence, _clock.GetTimestamp(), chineseImeCommit);
         // The debounce runs alongside the wait for the host to show the key, not after it.
         LogFailure(_work.Submit(ct => PredictAsync(work, ct), TimeSpan.Zero), "Request " + work.RequestId);
     }
@@ -33,11 +33,11 @@ public sealed partial class SuggestionCoordinator
     /// <param name="Sequence">The key count at that moment.</param>
     /// <param name="SubmittedAt">When it was scheduled, as a timestamp of the coordinator's clock.</param>
     private sealed record PredictionWork(
-        string RequestId, SuggestionSettings Settings, PublishWait Wait, long Sequence, long SubmittedAt);
+        string RequestId, SuggestionSettings Settings, PublishWait Wait, long Sequence, long SubmittedAt, bool ChineseImeCommit);
 
     private async Task PredictAsync(PredictionWork work, CancellationToken ct)
     {
-        var (requestId, settings, _, sequence, _) = work;
+        var (requestId, settings, _, sequence, _, _) = work;
         TypingPrediction? prediction = null;
         PartialStream? stream = null;
         bool presented = false;
@@ -103,8 +103,19 @@ public sealed partial class SuggestionCoordinator
     /// </summary>
     private async Task<FocusedField?> ReadyFieldAsync(PredictionWork work, CancellationToken ct)
     {
-        var (requestId, settings, wait, sequence, submittedAt) = work;
-        var (field, gaveUp) = await WaitForHostPublishAsync(wait, ct).ConfigureAwait(false);
+        var (requestId, settings, wait, sequence, submittedAt, _) = work;
+        var (field, gaveUp) = await WaitForHostPublishAsync(wait, work.ChineseImeCommit, ct).ConfigureAwait(false);
+        if (work.ChineseImeCommit)
+        {
+            if (gaveUp || field is null)
+            {
+                LogImeCaret(work, wait.Baseline, "NotChecked", "CommitNotObserved", 0);
+            }
+            else
+            {
+                field = await ReadCommittedCaretAsync(work, field, ct).ConfigureAwait(false);
+            }
+        }
         long readAt = _clock.GetTimestamp();
         if (gaveUp)
         {
@@ -228,7 +239,7 @@ public sealed partial class SuggestionCoordinator
             "Request {ReqId} context: screen={Screen} clipboard={Clipboard} history={History} surface={Surface}",
             requestId, request.ScreenContext.Length, request.ClipboardContext.Length,
             request.HistoryExamples.Count, request.SurfaceLines.Count);
-        return GenerateAsync(request, ct, onPartial);
+        return GenerateAsync(request, ct, onPartial, keepLocalPartialOnTimeout: !settings.UsesEndpoint);
     }
 
     /// <summary>
@@ -239,7 +250,7 @@ public sealed partial class SuggestionCoordinator
         PredictionWork work, FocusedField field, string text, TypingPrediction? prediction, int latencyMs,
         CancellationToken ct)
     {
-        var (requestId, settings, _, sequence, _) = work;
+        var (requestId, settings, _, sequence, _, _) = work;
         if (prediction is not null && !prediction.Receive(text, final: true))
         {
             RestartPrediction(prediction, "the prediction does not cover what was typed");
@@ -252,6 +263,10 @@ public sealed partial class SuggestionCoordinator
             return false;
         }
         var (live, typedAhead, shownAt) = delivery;
+        if (work.ChineseImeCommit && ImeCaretStatus(work.Wait.Baseline, live) != CommitCaret.Ready)
+        {
+            live = live with { CaretIsEstimated = true };
+        }
         if (typedAhead.Length > 0)
         {
             text = text[typedAhead.Length..];
@@ -427,7 +442,8 @@ public sealed partial class SuggestionCoordinator
     }
 
     /// <returns>The field, and GaveUp when an edit that had to show never did.</returns>
-    private async Task<(FocusedField? Field, bool GaveUp)> WaitForHostPublishAsync(PublishWait wait, CancellationToken ct)
+    private async Task<(FocusedField? Field, bool GaveUp)> WaitForHostPublishAsync(
+        PublishWait wait, bool chineseImeCommit, CancellationToken ct)
     {
         int waited = 0;
         int interval = HostPublishFirstPollMs;
@@ -436,7 +452,13 @@ public sealed partial class SuggestionCoordinator
             ct.ThrowIfCancellationRequested();
             var field = _focus.Refresh();
             if (field is null) return (null, false);
-            if (HasPublished(field, wait, waited)) return (field, false);
+            // A commit can publish its text before the logical offset moves. In that case the
+            // preceding text still looks unchanged, but there is already new text to anchor.
+            bool published = chineseImeCommit && wait.Baseline is { } composingIn
+                ? SuggestionSessionReconciler.ComparisonNormalized(field.Text)
+                    != SuggestionSessionReconciler.ComparisonNormalized(composingIn.Text)
+                : HasPublished(field, wait, waited);
+            if (published) return (field, false);
             // Upstream abandons a replacement the host did not show rather than read the old text.
             if (waited >= HostPublishCeilingMs) return (field, wait.RequiresTextChange && wait.Baseline is not null);
             await Task.Delay(TimeSpan.FromMilliseconds(interval), _clock, ct).ConfigureAwait(false);
@@ -534,18 +556,38 @@ public sealed partial class SuggestionCoordinator
         }
     }
 
-    private async Task<string> GenerateAsync(SuggestionRequest request, CancellationToken ct, Action<string>? onPartial = null)
+    private async Task<string> GenerateAsync(
+        SuggestionRequest request, CancellationToken ct, Action<string>? onPartial = null, bool keepLocalPartialOnTimeout = false)
     {
         using var watchdog = new CancellationTokenSource(GenerationWatchdog, _clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, watchdog.Token);
+        string latestPartial = "";
+        Action<string>? receivePartial = keepLocalPartialOnTimeout ? partial =>
+        {
+            Volatile.Write(ref latestPartial, partial);
+            onPartial?.Invoke(partial);
+        } : onPartial;
+
+        string generated;
         try
         {
-            return await _engine.GenerateAsync(request, linked.Token, onPartial).ConfigureAwait(false);
+            generated = await _engine.GenerateAsync(request, linked.Token, receivePartial).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            if (!ct.IsCancellationRequested) _logger.LogWarning("Request {ReqId} hit the watchdog.", request.RequestId);
-            return string.Empty;
+            generated = "";
         }
+
+        // Typing or moving focus cancels the whole request. A generation deadline can still leave
+        // a usable local prefix, which goes through the normal focus and presentation checks.
+        if (ct.IsCancellationRequested) return "";
+        if (!watchdog.IsCancellationRequested) return generated;
+
+        if (generated.Length == 0 && keepLocalPartialOnTimeout)
+        {
+            generated = StreamedGhostTextPolicy.CompletedBufferedPrediction(Volatile.Read(ref latestPartial), 0).TrimEnd();
+        }
+        _logger.LogWarning("Request {ReqId} hit the watchdog with {Chars} completed characters.", request.RequestId, generated.Length);
+        return generated;
     }
 }

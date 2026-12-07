@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using KeyBinding = Cotabby.Core.Input.KeyBinding;
 using KeyModifiers = Cotabby.Core.Input.KeyModifiers;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Controls;
 
@@ -13,7 +14,6 @@ namespace Cotabby.App.UI.Controls;
 /// </summary>
 public sealed partial class KeyRecorder : Button
 {
-    private const string Prompt = "Press a key…";
     private const uint MAPVK_VK_TO_CHAR = 2;
 
     private static readonly Dictionary<Key, string> NamedKeys = new()
@@ -74,7 +74,7 @@ public sealed partial class KeyRecorder : Button
     {
         _recording = true;
         _active = this;
-        Content = Prompt;
+        Content = T("Press a key…");
         SetResourceReference(BorderBrushProperty, "AccentBrush");
         Focus();
     }
@@ -117,14 +117,14 @@ public sealed partial class KeyRecorder : Button
         // Shift alone still types the character, so it does not make a letter safe to bind.
         if (TypesLetterOrDigit(key) && (modifiers & ~KeyModifiers.Shift) == KeyModifiers.None)
         {
-            Content = "Add Ctrl, Alt or Win";
+            Content = T("Add Ctrl, Alt or Win");
             return;
         }
 
         var binding = new KeyBinding(KeyInterop.VirtualKeyFromKey(key), modifiers, Label(key, modifiers));
         if (Conflict?.Invoke(binding) is { } owner)
         {
-            Content = $"Used by {owner}";
+            Content = F("Used by {0}", T(owner));
             return;
         }
         End();
@@ -140,7 +140,7 @@ public sealed partial class KeyRecorder : Button
     private void ShowHeldModifiers()
     {
         var modifiers = CurrentModifiers();
-        Content = modifiers == KeyModifiers.None ? Prompt : ModifierPrefix(modifiers) + "…";
+        Content = modifiers == KeyModifiers.None ? T("Press a key…") : ModifierPrefix(modifiers) + "…";
     }
 
     private static KeyModifiers CurrentModifiers()

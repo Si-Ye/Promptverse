@@ -17,6 +17,17 @@ public sealed class StreamedGhostTextPolicyTests
         Assert.Equal(expected, Buffered(text));
 
     [Theory]
+    [InlineData("刷牙，然后洗", "刷牙，")]
+    [InlineData("读完了。准备", "读完了。")]
+    [InlineData("读完了。」然后", "读完了。」")]
+    [InlineData("正在刷", "")]
+    [InlineData("正在刷 ", "")]
+    [InlineData("记录完毕， ", "记录完毕，")]
+    [InlineData("卸载 Atlas v1.0 ", "卸载 Atlas v1.0 ")]
+    public void AFinishedChineseClauseCanShowWithoutSpaces(string text, string expected) =>
+        Assert.Equal(expected, StreamedGhostTextPolicy.CompletedBufferedPrediction(text, visibleCharacterCount: 0));
+
+    [Theory]
     [InlineData("world again.")]
     [InlineData("world again,")]
     [InlineData("world again!")]

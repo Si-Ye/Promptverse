@@ -6,6 +6,34 @@ namespace Cotabby.Core.Focus;
 /// </summary>
 public static class FieldReads
 {
+    /// <summary>A provider can report a vertical insertion point as a zero-width text range.</summary>
+    public static ScreenRect NormalizeCaret(ScreenRect caret) =>
+        caret is { Width: 0, Height: > 0 } ? caret with { Width = 1 } : caret;
+
+    /// <summary>Extrapolates only from a measured edge on the caret's visible left-to-right line.</summary>
+    public static ScreenRect CaretFromAdjacentText(ScreenRect before, ScreenRect after, ScreenRect line, ScreenRect field)
+    {
+        if (field.IsEmpty || line.IsEmpty) return ScreenRect.Empty;
+        if ((!before.IsEmpty && !IsOnCaretLine(before, line)) || (!after.IsEmpty && !IsOnCaretLine(after, line)))
+        {
+            return ScreenRect.Empty;
+        }
+        // Both sides should meet. A large gap or a wrap makes the insertion edge ambiguous.
+        if (!before.IsEmpty && !after.IsEmpty && Math.Abs(before.Right - after.X) > 3) return ScreenRect.Empty;
+        var glyph = after.IsEmpty ? before : after;
+        if (glyph.IsEmpty) return ScreenRect.Empty;
+        double x = after.IsEmpty ? before.Right : after.X;
+        var caret = new ScreenRect(x, glyph.Y, 1, glyph.Height);
+        return IsUsableCaret(caret, field) ? caret : ScreenRect.Empty;
+    }
+
+    /// <summary>A drawable insertion point inside the reported field, when bounds are available.</summary>
+    public static bool IsUsableCaret(ScreenRect caret, ScreenRect field) =>
+        !caret.IsEmpty && double.IsFinite(caret.X) && double.IsFinite(caret.Y)
+        && double.IsFinite(caret.Right) && double.IsFinite(caret.Bottom)
+        && (field.IsEmpty || caret.X >= field.X - 1 && caret.X <= field.Right + 1
+            && caret.Y + caret.Height / 2 >= field.Y && caret.Y + caret.Height / 2 <= field.Bottom);
+
     /// <summary>
     /// The smallest rect holding all of <paramref name="rects"/>, or empty when they cover no
     /// width. Each rect counts as the host reported it, one with no width or height too.

@@ -4,7 +4,9 @@ using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using Cotabby.App.UI.Controls;
+using Cotabby.App.UI.Localization;
 using Cotabby.Inference.OpenAICompatible;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Settings.Panes;
 
@@ -23,7 +25,7 @@ internal sealed class EndpointSection
 
     private readonly StatusLine _status = new();
     private readonly Button _test;
-    private readonly ComboBox _discovered = new ComboBox { MinWidth = 44, ToolTip = "Models found on the server" }.Styled("Combo");
+    private readonly ComboBox _discovered = new ComboBox { MinWidth = 44, ToolTip = T("Models found on the server") }.Styled("Combo");
     private readonly PasswordBox _key = new PasswordBox { Width = 240 }.Styled("PasswordInput");
     private readonly TextBlock _keyStatus = Ui.Text("", "Caption");
 
@@ -32,7 +34,7 @@ internal sealed class EndpointSection
         _rows = rows;
         _context = rows.Context;
         _connection = new OpenAICompatibleConnectionModel(_context.Host.EndpointClient);
-        _test = Ui.Button("Test Connection", TestConnection, "AccentBtn");
+        _test = Ui.Button(T("Test Connection"), TestConnection, "AccentBtn");
 
         _context.Closed += _closed.Cancel;
         _connection.PropertyChanged += (_, e) =>
@@ -52,13 +54,12 @@ internal sealed class EndpointSection
 
     public SettingsCard[] Cards() =>
     [
-        new SettingsCard("Connection", ServerUrl(), ApiKey()),
-        new SettingsCard("Endpoint Model",
+        new SettingsCard(T("Connection"), ServerUrl(), ApiKey()),
+        new SettingsCard(T("Endpoint Model"),
             Model(),
-            _rows.Segmented("API Format",
-                "Chat uses /v1/chat/completions (recommended). Text uses /v1/completions "
-                + "for base models that continue a raw prompt.",
-                [(true, "Chat Completions"), (false, "Text Completions")],
+            _rows.Segmented(T("API Format"),
+                T("Chat uses /v1/chat/completions (recommended). Text uses /v1/completions for base models that continue a raw prompt."),
+                [(true, T("Chat Completions")), (false, T("Text Completions"))],
                 s => s.EndpointUsesChatApi, (s, v) => s.EndpointUsesChatApi = v)
                 .Tagged("endpoint chat completion text completion api mode request openai")),
     ];
@@ -72,7 +73,7 @@ internal sealed class EndpointSection
             // Models listed by the previous server do not apply to the new one.
             _connection.Invalidate();
         });
-        var useDefault = Ui.Button("Use Ollama Default", () => _context.Change(s =>
+        var useDefault = Ui.Button(T("Use Ollama Default"), () => _context.Change(s =>
         {
             s.EndpointBaseUrl = OpenAICompatibleEndpointConfiguration.DefaultBaseUrl;
             _connection.Invalidate();
@@ -84,7 +85,7 @@ internal sealed class EndpointSection
         {
             var settings = _context.Settings;
             useDefault.IsEnabled = settings.EndpointBaseUrl != OpenAICompatibleEndpointConfiguration.DefaultBaseUrl;
-            warning.Text = TryValidate(out var configuration, out var problem) ? configuration.PrivacyWarning ?? "" : problem;
+            warning.Text = TryValidate(out var configuration, out var problem) ? T(configuration.PrivacyWarning ?? "") : problem;
             warning.Visibility = Ui.Shown(warning.Text.Length > 0);
         });
 
@@ -100,30 +101,29 @@ internal sealed class EndpointSection
                 warning,
             },
         };
-        return _rows.Stacked("Server URL",
-            "The OpenAI-compatible server address. Cotabby adds /v1 when the address has no path; "
-            + "Ollama uses http://127.0.0.1:11434 by default.", content)
+        return _rows.Stacked(T("Server URL"),
+            T("The OpenAI-compatible server address. Cotabby adds /v1 when the address has no path; Ollama uses http://127.0.0.1:11434 by default."), content)
             .Tagged("endpoint url host ollama localhost openai v1 connect connection status lm studio vllm");
     }
 
     private SettingsRow ApiKey()
     {
-        var save = Ui.Button("Save", () => StoreKey(() => _context.Host.EndpointCredentials.SaveApiKey(_key.Password)));
-        var clear = Ui.Button("Clear", () => StoreKey(_context.Host.EndpointCredentials.DeleteApiKey));
+        var save = Ui.Button(T("Save"), () => StoreKey(() => _context.Host.EndpointCredentials.SaveApiKey(_key.Password)));
+        var clear = Ui.Button(T("Clear"), () => StoreKey(_context.Host.EndpointCredentials.DeleteApiKey));
         var content = new StackPanel { Children = { Ui.Across(_key, save, clear), _keyStatus } };
         _keyStatus.Margin = new Thickness(0, 8, 0, 0);
-        return _rows.Stacked("API Key",
-            "Optional bearer token, stored encrypted for your Windows account. Ollama does not require one.", content)
+        return _rows.Stacked(T("API Key"),
+            T("Optional bearer token, stored encrypted for your Windows account. Ollama does not require one."), content)
             .Tagged("endpoint token bearer credential authentication password");
     }
 
     private SettingsRow Model()
     {
-        var model = new TextBox { Tag = "Enter model identifier", Width = 220 }.Styled("Input");
+        var model = new TextBox { Tag = T("Enter model identifier"), Width = 220 }.Styled("Input");
         _rows.Bind(model, s => s.EndpointModel, (s, v) => s.EndpointModel = v.Trim());
         _context.OnRefresh(SelectDiscovered);
-        return _rows.Labeled("Model",
-            "Choose a model returned by the server or enter its identifier manually.", Ui.Across(model, _discovered))
+        return _rows.Labeled(T("Model"),
+            T("Choose a model returned by the server or enter its identifier manually."), Ui.Across(model, _discovered))
             .Tagged("endpoint identifier ollama lm studio vllm");
     }
 
@@ -142,7 +142,7 @@ internal sealed class EndpointSection
         catch (OpenAICompatibleEndpointException ex)
         {
             configuration = null;
-            problem = ex.Message;
+            problem = T(ex.Message);
             return false;
         }
     }
@@ -179,7 +179,7 @@ internal sealed class EndpointSection
     private void ShowConnection()
     {
         var state = _connection.State;
-        _status.Set(state is OpenAICompatibleConnectionState.Ready, state.Summary);
+        _status.Set(state is OpenAICompatibleConnectionState.Ready, UiLabels.ConnectionStatus(state));
         _test.IsEnabled = state is not OpenAICompatibleConnectionState.Connecting;
         _discovered.ItemsSource = _connection.Models.Select(model => model.Id).ToList();
         _discovered.IsEnabled = _connection.Models.Count > 0;
@@ -198,11 +198,11 @@ internal sealed class EndpointSection
         }
         catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
         {
-            _keyStatus.Text = "Could not update the stored key. " + ex.Message;
+            _keyStatus.Text = T("Could not update the stored key. ") + ex.Message;
         }
     }
 
-    private void ShowKeyStatus() => _keyStatus.Text = ReadKey() is null ? "No API key is stored." : "An API key is stored.";
+    private void ShowKeyStatus() => _keyStatus.Text = ReadKey() is null ? T("No API key is stored.") : T("An API key is stored.");
 
     /// <summary>The stored key, or null when there is none or it cannot be decrypted.</summary>
     private string? ReadKey()

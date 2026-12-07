@@ -43,6 +43,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
 
     private readonly WpfGlyphMeasurer _measurer = new();
     private readonly FontFamily _defaultFamily;
+    private FontFamily? _preferredFamily;
 
     private HwndSource? _source;
     private Color? _userColor;
@@ -52,6 +53,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     private double _sizeCeiling = GhostFontSizeLimits.DefaultCeiling;
     private bool _fadeInEnabled;
     private Duration _fadeIn = Duration.Automatic;
+    private OverlayStyle _requestedStyle;
     private OverlayStyle _style;
 
     // UIA flips between the real line height and a coarser fallback while a suggestion
@@ -69,6 +71,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     private HostAdvanceFit _advanceFit = new();
     private AppSettings? _settings;
     private ScreenRect _anchor;
+    private string _suggestionText = "";
     // Physical pixels per DIP on the monitor under the anchor. The window is moved there before it
     // renders, so text is sized and placed with this scale and never with the one of the monitor
     // the window last sat on.
@@ -89,6 +92,9 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     public void ApplyAppearance(AppSettings settings)
     {
         _settings = settings;
+        var family = WindowsFontFamilies.Find(settings.GhostFontFamily);
+        bool fontChanged = !ReferenceEquals(_preferredFamily, family);
+        _preferredFamily = family;
         _userColor = GhostTextPalette.Resolve(settings.GhostTextColor);
         _opacity = Math.Clamp(settings.GhostTextOpacity, 0.1, 1.0);
         _sizeMultiplier = Math.Clamp(settings.GhostTextSizeMultiplier, 0.5, 2.0);
@@ -101,6 +107,11 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         ApplyPalette();
         _excludedFromCapture = settings.ScreenContext;
         if (_source is not null) OverlayWindowInterop.SetExcludedFromCapture(_source.Handle, _excludedFromCapture);
+        if (fontChanged && _suggestionText.Length > 0)
+        {
+            ApplyFont(_anchor);
+            Render(_suggestionText);
+        }
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -110,13 +121,13 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         OverlayWindowInterop.SetExcludedFromCapture(_source.Handle, _excludedFromCapture);
     }
 
-    public void Show(
+    public bool Show(
         string text, ScreenRect anchor, OverlayStyle style = OverlayStyle.Inline, FocusedField? field = null)
     {
         if (!Dispatcher.CheckAccess())
         {
             Dispatcher.BeginInvoke(() => Show(text, anchor, style, field));
-            return;
+            return true;
         }
 
         bool wasVisible = Visibility == Visibility.Visible;
@@ -128,26 +139,28 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         if (!wasVisible && _source is not null) OverlayWindowInterop.MoveTo(_source.Handle, anchor.X, anchor.Y);
         _rightToLeft = TextDirectionDetector.IsRightToLeft(field?.PrecedingText);
         TabKeycapLabel.Text = HintLabel(field?.ProcessName);
-        UseStyle(style);
+        _requestedStyle = style;
+        UseStyle(FirstStyle);
         ApplyFont(anchor);
-        Render(text);
+        if (!Render(text)) return false;
         // Shown once it is sized and placed, so it never appears where the last suggestion was.
         Visibility = Visibility.Visible;
         if (SuggestionFadeInPolicy.ShouldFadeIn(_fadeInEnabled, wasVisible, !SystemParameters.ClientAreaAnimation))
         {
             GhostRow.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, _fadeIn));
         }
+        return true;
     }
 
     /// <summary>Lays out the remaining text again at the last anchor until the next show moves it.</summary>
-    public void Update(string text)
+    public bool Update(string text)
     {
         if (!Dispatcher.CheckAccess())
         {
             Dispatcher.BeginInvoke(() => Update(text));
-            return;
+            return true;
         }
-        Render(text);
+        return Render(text);
     }
 
     public new void Hide()
@@ -157,6 +170,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
             Dispatcher.BeginInvoke(Hide);
             return;
         }
+        _suggestionText = "";
         SetRows([""]);
         _stableCaretHeightPx = 0;
         Visibility = Visibility.Hidden;
@@ -175,6 +189,9 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         ApplyPalette();
     }
 
+    private OverlayStyle FirstStyle =>
+        _requestedStyle == OverlayStyle.InlineWithFallback ? OverlayStyle.Inline : _requestedStyle;
+
     private void ApplyFont(ScreenRect anchor)
     {
         // A card is not lined up with the host's text, so it keeps one readable size.
@@ -184,12 +201,16 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
             GhostText.FontSize = GhostFontSizeLimits.Clamped(CardFontSize * _sizeMultiplier, _sizeFloor, _sizeCeiling);
             return;
         }
-        if (anchor.Height <= 1) return;
+        if (anchor.Height <= 1)
+        {
+            UseDefaultFace();
+            return;
+        }
 
         if (_field is { } field && ReportsHostText(field) && ResolveHostFont(field, anchor) is { } font)
         {
             _hostFont = font;
-            GhostText.FontFamily = _measurer.Family(font.Face.Family);
+            GhostText.FontFamily = _preferredFamily ?? _measurer.Family(font.Face.Family);
             GhostText.FontWeight = FontWeight.FromOpenTypeWeight(Math.Clamp(font.Face.Weight, 1, 999));
             GhostText.FontStyle = font.Face.Italic ? FontStyles.Italic : FontStyles.Normal;
             GhostText.FontSize = Math.Round(
@@ -209,7 +230,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     private void UseDefaultFace()
     {
         _hostFont = null;
-        GhostText.FontFamily = _defaultFamily;
+        GhostText.FontFamily = _preferredFamily ?? _defaultFamily;
         GhostText.FontWeight = FontWeights.Normal;
         GhostText.FontStyle = FontStyles.Normal;
         TextOptions.SetTextFormattingMode(GhostText, TextFormattingMode.Display);
@@ -270,6 +291,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         bool card = _style != OverlayStyle.Inline;
         Card.Background = card ? CardFill : Brushes.Transparent;
         Card.BorderBrush = card ? CardStroke : Brushes.Transparent;
+        Card.BorderThickness = card ? new Thickness(1) : default;
         Card.Padding = card ? CardPadding : default;
 
         var text = _style switch
@@ -288,22 +310,40 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         static SolidColorBrush Brush(int gray) => new(Color.FromRgb((byte)gray, (byte)gray, (byte)gray));
     }
 
-    private void Render(string text)
+    private bool Render(string text)
     {
-        if (_source?.CompositionTarget is null || text.Length == 0)
+        _suggestionText = text;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            Hide();
+            return false;
+        }
+        if (_source?.CompositionTarget is null)
         {
             SetRows([text]);
             TabKeycap.Visibility = Visibility.Collapsed;
-            return;
+            return false;
         }
         var area = OverlayWindowInterop.WorkAreaAt(_anchor.X, _anchor.Y);
-        if (_style == OverlayStyle.Inline && !TryRenderInline(text, area))
+        if (FirstStyle == OverlayStyle.Inline)
         {
-            // No honest inline layout exists for this text here, so the card shows it.
+            if (_style != OverlayStyle.Inline)
+            {
+                UseStyle(OverlayStyle.Inline);
+                ApplyFont(_anchor);
+            }
+            if (TryRenderInline(text, area)) return true;
+            if (_requestedStyle == OverlayStyle.Inline)
+            {
+                Hide();
+                return false;
+            }
             UseStyle(OverlayStyle.Popup);
             ApplyFont(_anchor);
         }
-        if (_style != OverlayStyle.Inline) RenderCard(text, area);
+        if (RenderCard(text, area)) return true;
+        Hide();
+        return false;
     }
 
     private bool TryRenderInline(string text, ScreenRect area)
@@ -315,18 +355,26 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         double firstRowDip = (right - caretX - 1) / scale;
         double bandDip = (right - left) / scale;
         double indentDip = (caretX + 1 - left) / scale;
+        double rowHeightDip = Math.Max(anchor.Height / scale, GhostText.FontSize);
+        double bottom = area.Bottom;
         // A second row would cover the host's following lines, and a single-line field scrolls instead.
         bool canWrap = !_rightToLeft && _field is { IsSingleLine: false, FieldRect.IsEmpty: false } field
             && string.IsNullOrWhiteSpace(field.TrailingText)
             && bandDip >= MinimumWrapWidthDip && indentDip >= 0 && indentDip < bandDip;
+        int rowLimit = 1;
+        if (canWrap)
+        {
+            bottom = Math.Min(bottom, _field!.FieldRect.Bottom);
+            rowLimit = (int)Math.Clamp(Math.Floor((bottom - anchor.Y) / (rowHeightDip * scale)),
+                1, GhostRowLayout.MaximumRows);
+        }
 
         var layout = GhostRowLayout.Make(
-            new GhostRowLayout.Input(text, firstRowDip, canWrap ? bandDip : null, KeycapWidthDip(), _rightToLeft),
+            new GhostRowLayout.Input(text, firstRowDip, canWrap ? bandDip : null, KeycapWidthDip(), _rightToLeft, rowLimit),
             MeasureDip);
         if (layout is null) return false;
 
         bool wrapped = layout.Rows.Count > 1;
-        double rowHeightDip = Math.Max(anchor.Height / scale, GhostText.FontSize);
         SetRows(layout.Rows, wrapped ? indentDip : 0, rowHeightDip);
         TabKeycap.Visibility = layout.ShowsKeycap && !wrapped ? Visibility.Visible : Visibility.Collapsed;
         UpdateLayout();
@@ -337,11 +385,13 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         // rows start at the band's left edge with the first indented to the caret.
         double x = wrapped ? left : _rightToLeft ? caretX - width - 1 : caretX + 1;
         double y = anchor.Y + Math.Max(0, (anchor.Height - (wrapped ? rowHeightDip * scale : height)) / 2.0);
-        Place(x, y, width, height, area);
-        return true;
+        // Clamping an inline window would detach the text from the caret or cover host text.
+        if (width < 1 || height < 1 || x < area.X || x + width > area.Right || (!_rightToLeft && x + width > right + 1)
+            || y < area.Y || y + height > (wrapped ? bottom : area.Bottom) + 1) return false;
+        return OverlayWindowInterop.PlaceTopmost(_source!.Handle, x, y, width, height);
     }
 
-    private void RenderCard(string text, ScreenRect area)
+    private bool RenderCard(string text, ScreenRect area)
     {
         double scale = _anchorScale;
         SetRows([GhostCardPlacement.CardText(text)]);
@@ -352,20 +402,20 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         double height = ActualHeight * scale;
         var fieldRect = _field?.FieldRect ?? ScreenRect.Empty;
         double inset = (CardPadding.Left + Card.BorderThickness.Left) * scale;
-        Place(
+        return Place(
             GhostCardPlacement.Left(_anchor, fieldRect, width, inset, _rightToLeft),
             GhostCardPlacement.Top(_anchor, fieldRect, CardGapPx),
             width, height, area);
     }
 
     /// <summary>Places the overlay, kept inside the work area of the monitor under the caret.</summary>
-    private void Place(double x, double y, double width, double height, ScreenRect area)
+    private bool Place(double x, double y, double width, double height, ScreenRect area)
     {
         if (x + width > area.Right) x = area.Right - width - 2;
         if (x < area.X) x = area.X + 2;
         if (y + height > area.Bottom) y = _anchor.Y - height - 2;
         if (y < area.Y) y = area.Y + 2;
-        OverlayWindowInterop.PlaceTopmost(_source!.Handle, x, y, width, height);
+        return OverlayWindowInterop.PlaceTopmost(_source!.Handle, x, y, width, height);
     }
 
     /// <summary>

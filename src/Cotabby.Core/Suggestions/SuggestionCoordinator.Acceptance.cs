@@ -89,7 +89,8 @@ public sealed partial class SuggestionCoordinator
         {
             _session = next;
             _sessionAcceptedAny = true;
-            _overlay.Update(next.VisibleText);
+            // The next chunk may only fit after the host has moved the caret.
+            if (!_overlay.Update(next.VisibleText)) _offer = null;
             if (!all && doubleTapApplies) _doubleTap.RecordWordAccept(session.RequestId, now);
         }
 
@@ -258,14 +259,24 @@ public sealed partial class SuggestionCoordinator
         await Task.Delay(TimeSpan.FromMilliseconds(settleMs), _clock).ConfigureAwait(false);
         var after = _focus.Refresh(readHostText: true);
         RecordHistory(after);
-        if (after is null || after.CaretRect.IsEmpty) return;
         Post(() =>
         {
             if (_session is not { } live || live.RequestId != requestId) return;
+            if (after is null || after.CaretRect.IsEmpty)
+            {
+                if (_offer is null) CancelSession("the remainder has no usable caret");
+                return;
+            }
             // A changed title is left for the watch to see, which drops the suggestion.
             if (_sessionField is { } offeredIn && FocusIdentity(after) != FocusIdentity(offeredIn)) return;
+            var style = StyleFor(after, live.Correction);
+            if (style is null || !_overlay.Show(live.VisibleText, after.CaretRect, style.Value, after))
+            {
+                CancelSession("the remainder has no visible layout at the new caret");
+                return;
+            }
             _sessionField = after;
-            _overlay.Show(live.VisibleText, after.CaretRect, StyleFor(after, live.Correction), after);
+            PublishOffer();
         });
     }
 }

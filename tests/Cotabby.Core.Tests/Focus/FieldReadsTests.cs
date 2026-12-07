@@ -5,6 +5,29 @@ namespace Cotabby.Core.Tests.Focus;
 public sealed class FieldReadsTests
 {
     [Fact]
+    public void AdjacentTextUsesTheMeasuredEdgeOnlyOnTheCaretsLine()
+    {
+        var field = new ScreenRect(0, 0, 150, 90);
+        var previous = new ScreenRect(20, 10, 18, 20);
+        var next = new ScreenRect(38, 10, 18, 20);
+        var line = new ScreenRect(10, 10, 100, 20);
+        var expected = new ScreenRect(38, 10, 1, 20);
+        Assert.Equal(expected, FieldReads.CaretFromAdjacentText(previous, next, line, field));
+        Assert.Equal(expected, FieldReads.CaretFromAdjacentText(previous, ScreenRect.Empty, line, field));
+        Assert.Equal(ScreenRect.Empty, FieldReads.CaretFromAdjacentText(previous, next with { Y = 30 }, line, field));
+        Assert.Equal(ScreenRect.Empty, FieldReads.CaretFromAdjacentText(previous, next with { X = 62 }, line, field));
+        Assert.Equal(ScreenRect.Empty, FieldReads.CaretFromAdjacentText(previous, ScreenRect.Empty, ScreenRect.Empty, field));
+        Assert.Equal(ScreenRect.Empty, FieldReads.CaretFromAdjacentText(previous, next, line, field with { Width = 30 }));
+    }
+
+    [Fact]
+    public void AZeroWidthCaretWithAHeightStillHasAPosition()
+    {
+        Assert.Equal(new ScreenRect(40, 10, 1, 18), FieldReads.NormalizeCaret(new ScreenRect(40, 10, 0, 18)));
+        Assert.Equal(ScreenRect.Empty, FieldReads.NormalizeCaret(ScreenRect.Empty));
+    }
+
+    [Fact]
     public void UnionHoldsEveryRect() =>
         Assert.Equal(
             new ScreenRect(10, 5, 90, 35),

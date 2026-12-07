@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using Cotabby.Core.Metrics;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Controls;
 
@@ -37,7 +38,7 @@ internal sealed class Sparkline : FrameworkElement
         set => SetValue(MutedProperty, value);
     }
 
-    public string EmptyMessage { get; set; } = "Collecting…";
+    public string EmptyMessage { get; set; } = T("Collecting…");
 
     /// <summary>Formats the top of the scale, shown in the corner.</summary>
     public Func<double, string> ScaleFormat { get; set; } = value => value.ToString("N0", CultureInfo.CurrentCulture);

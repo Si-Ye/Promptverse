@@ -150,7 +150,7 @@ public sealed partial class SuggestionCoordinator
                     _session = next;
                     _streamingRequestId = null;
                     _expectedPreceding += ev.Character;
-                    _overlay.Update(next.VisibleText);
+                    if (!_overlay.Update(next.VisibleText)) _offer = null;
                     LogFailure(ReanchorAsync(next.RequestId, HostPublishPollMs), "Moving the suggestion to the caret");
                     PrefetchContinuation(next);
                     return;
@@ -234,7 +234,7 @@ public sealed partial class SuggestionCoordinator
         if (!committed) return false;
         // The commit replaces the composition in the field, which a key count cannot follow.
         SetPublishBaseline(start ?? _focus.Current, awaitsChange: true);
-        SchedulePrediction(typed: null);
+        SchedulePrediction(typed: null, requiresTextChange: _ime.IsChinese, chineseImeCommit: _ime.IsChinese);
         return true;
     }
 

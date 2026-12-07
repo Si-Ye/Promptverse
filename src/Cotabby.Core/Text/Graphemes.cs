@@ -212,6 +212,10 @@ internal static class ScalarSets
 
     public static bool IsLetterOrNumber(Rune scalar) => Rune.IsLetter(scalar) || Rune.IsNumber(scalar);
 
+    public static bool IsHan(Rune scalar) => scalar.Value == 0x3007 || Rune.IsLetter(scalar)
+        && scalar.Value is (>= 0x3400 and <= 0x4DBF) or (>= 0x4E00 and <= 0x9FFF)
+            or (>= 0xF900 and <= 0xFAFF) or (>= 0x20000 and <= 0x2FA1F) or (>= 0x30000 and <= 0x3347F);
+
     /// <summary>True when the scalar is one of the UTF-16 units in <paramref name="set"/>.</summary>
     public static bool IsAnyOf(Rune scalar, string set) => scalar.IsBmp && set.Contains((char)scalar.Value);
 

@@ -28,6 +28,7 @@ public enum EngineKind
 public sealed class AppSettings
 {
     // General
+    public InterfaceLanguage InterfaceLanguage { get; set; } = InterfaceLanguage.System;
     public bool Enabled { get; set; } = true;
     public PauseState? Pause { get; set; }
     public bool PauseOnBatterySaver { get; set; } = true;
@@ -116,6 +117,9 @@ public sealed class AppSettings
     // Appearance
     /// <summary>"auto" follows the system theme. Anything else is a "#RRGGBB" color.</summary>
     public string GhostTextColor { get; set; } = "auto";
+
+    /// <summary>An installed Windows font family. An empty name follows the input field.</summary>
+    public string GhostFontFamily { get; set; } = "";
     public double GhostTextOpacity { get; set; } = 1.0;
     public double GhostTextSizeMultiplier { get; set; } = 1.0;
 
@@ -390,6 +394,7 @@ public sealed class SettingsStore
     /// <summary>Puts values a hand edit or an older version may have left out of range back in it.</summary>
     private static void Sanitize(AppSettings settings)
     {
+        if (!Enum.IsDefined(settings.InterfaceLanguage)) settings.InterfaceLanguage = InterfaceLanguage.System;
         settings.DebounceMs = SettingsValues.DebounceMs(settings.DebounceMs);
         settings.FadeInSeconds = SettingsValues.FadeSeconds(settings.FadeInSeconds);
         settings.GhostTextOpacity = SettingsValues.Opacity(settings.GhostTextOpacity);
@@ -397,6 +402,7 @@ public sealed class SettingsStore
         (settings.GhostFontSizeFloor, settings.GhostFontSizeCeiling) =
             GhostFontSizeLimits.Normalized(settings.GhostFontSizeFloor, settings.GhostFontSizeCeiling);
         settings.GhostTextColor = SettingsValues.GhostColor(settings.GhostTextColor);
+        settings.GhostFontFamily = settings.GhostFontFamily.Trim();
         settings.ShortcutOverrides = ShortcutConflicts.Normalize(settings.ShortcutOverrides);
     }
 

@@ -46,6 +46,14 @@ public sealed partial class SuggestionCoordinator
             _logger.LogInformation("Request {ReqId} dropped as an echo of the last accepted chunk.", requestId);
             return;
         }
+        var style = StyleFor(field, correction);
+        if (style is null || !_overlay.Show(text, field.CaretRect, style.Value, field))
+        {
+            ResetAcceptKeyState();
+            _logger.LogInformation("Suggestion not shown req={ReqId} reason={Reason}", requestId,
+                style is null ? "no safe caret position for inline text" : "no visible layout at the caret");
+            return;
+        }
         _lastAcceptedTail = null;
 
         _session = session;
@@ -57,9 +65,9 @@ public sealed partial class SuggestionCoordinator
         _expectedPreceding = preceding;
         _streamingRequestId = streamed ? requestId : null;
         PublishOffer();
-        _overlay.Show(text, field.CaretRect, StyleFor(field, correction), field);
         if (correction is null) Metrics.RecordShown(latencyMs);
-        _logger.LogInformation("Suggestion shown req={ReqId} latency={Ms}ms chars={Chars}", requestId, latencyMs, text.Length);
+        _logger.LogInformation("Suggestion shown req={ReqId} latency={Ms}ms chars={Chars} style={Style}",
+            requestId, latencyMs, text.Length, style);
         _logger.LogDebug("Suggestion text req={ReqId} \"{Text}\"", requestId, LogText.Escape(text));
 
         _ = WatchSessionAsync(requestId);
@@ -145,7 +153,7 @@ public sealed partial class SuggestionCoordinator
     private bool IsDismissed(FocusedField field, string text) =>
         _dismissals.Suppresses(DismissalScope(field), field.PrecedingText, field.TrailingText, text, Now());
 
-    private OverlayStyle StyleFor(FocusedField field, TypoCorrection? correction) =>
+    private OverlayStyle? StyleFor(FocusedField field, TypoCorrection? correction) =>
         OverlayStylePolicy.StyleFor(_settings.DisplayMode, field, correction is not null);
 
     private void PublishOffer()

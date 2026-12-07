@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Cotabby.App.Settings;
 using Cotabby.App.UI.Controls;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Settings;
 
@@ -64,7 +66,7 @@ internal sealed class Rows(SettingsContext context)
     public StackPanel ProcessList(Func<AppSettings, List<string>> apps, Func<string, string> label, string? emptyText = null) =>
         List(apps, app =>
         {
-            var remove = Ui.Button("Remove", () => context.Change(s => apps(s).Remove(app)));
+            var remove = Ui.Button(T("Remove"), () => context.Change(s => apps(s).Remove(app)));
             DockPanel.SetDock(remove, Dock.Right);
             var name = Ui.Text(label(app));
             name.VerticalAlignment = VerticalAlignment.Center;
@@ -144,6 +146,7 @@ internal sealed class Rows(SettingsContext context)
         Func<AppSettings, T> get, Action<AppSettings, T> set)
     {
         var combo = new ComboBox { ItemsSource = options.Select(o => o.Label).ToList() }.Styled("Combo");
+        AutomationProperties.SetName(combo, title);
         combo.SelectionChanged += (_, _) =>
         {
             if (combo.SelectedIndex >= 0) context.Change(s => set(s, options[combo.SelectedIndex].Value));

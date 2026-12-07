@@ -13,6 +13,9 @@ public enum OverlayStyle
 
     /// <summary>A card under the caret that offers a spelling fix.</summary>
     Correction,
+
+    /// <summary>Inline where it fits, with a card available in Auto mode.</summary>
+    InlineWithFallback,
 }
 
 /// <summary>Where the user wants suggestions drawn.</summary>
@@ -26,19 +29,16 @@ public enum SuggestionDisplayMode
 /// <summary>Picks the overlay style for a suggestion. Mirrors the macOS render mode policy.</summary>
 public static class OverlayStylePolicy
 {
-    public static OverlayStyle StyleFor(SuggestionDisplayMode mode, FocusedField field, bool isCorrection)
+    public static OverlayStyle? StyleFor(SuggestionDisplayMode mode, FocusedField field, bool isCorrection)
     {
         if (isCorrection) return OverlayStyle.Correction;
-        return mode switch
+        if (mode == SuggestionDisplayMode.Popup) return OverlayStyle.Popup;
+        // A guessed caret or existing text on the same row cannot carry inline ghost text.
+        if (field.CaretIsEstimated || !IsCaretAtEndOfLine(field))
         {
-            SuggestionDisplayMode.Popup => OverlayStyle.Popup,
-            // Text after the caret belongs to the host, and inline ghost text there could only sit
-            // on top of it, even when the user asked for inline.
-            _ when !IsCaretAtEndOfLine(field) => OverlayStyle.Popup,
-            SuggestionDisplayMode.Inline => OverlayStyle.Inline,
-            // A caret whose position is only a guess cannot carry inline text.
-            _ => field.CaretIsEstimated ? OverlayStyle.Popup : OverlayStyle.Inline,
-        };
+            return mode == SuggestionDisplayMode.Inline ? null : OverlayStyle.Popup;
+        }
+        return mode == SuggestionDisplayMode.Inline ? OverlayStyle.Inline : OverlayStyle.InlineWithFallback;
     }
 
     private static bool IsCaretAtEndOfLine(FocusedField field)

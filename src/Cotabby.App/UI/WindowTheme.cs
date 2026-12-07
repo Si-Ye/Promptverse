@@ -19,6 +19,8 @@ public static class WindowTheme
         ("KeycapBg", "#EFEFF1", "#3A3A3A"),
         ("TrackOff", "#D1D1D6", "#4A4A4A"),
         ("HoverBg", "#0D000000", "#12FFFFFF"),
+        ("ScrollThumb", "#797981", "#A5A5A9"),
+        ("ScrollThumbActive", "#56565F", "#D0D0D3"),
     ];
 
     /// <summary>Applies the current theme and reapplies it whenever Windows switches theme.</summary>

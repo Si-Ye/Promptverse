@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Controls;
 
@@ -74,7 +75,8 @@ internal static class Ui
     /// <summary>A text box with an Add button. Enter or the button submits the trimmed text.</summary>
     public static FrameworkElement AddBox(string placeholder, Action<string> add)
     {
-        var box = new TextBox { Tag = placeholder, Width = 260 }.Styled("Input");
+        var box = new TextBox { Width = 260 }.Styled("Input");
+        box.SetBinding(FrameworkElement.TagProperty, Bind(placeholder));
 
         void Submit()
         {
@@ -87,7 +89,9 @@ internal static class Ui
         {
             if (e.Key == Key.Enter) Submit();
         };
-        return Across(box, Button("Add", Submit));
+        var button = Button("Add", Submit);
+        button.SetBinding(ContentControl.ContentProperty, Bind("Add"));
+        return Across(box, button);
     }
 
     /// <summary>Calls back when the box loses focus or, for a single line box, on Enter.</summary>

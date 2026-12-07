@@ -74,6 +74,7 @@ public sealed class SuggestionNormalizationContext
         Request = request;
         Prompt = SuggestionTextNormalizer.NormalizeLineEndings(request.Prompt);
         PrecedingText = SuggestionTextNormalizer.NormalizeLineEndings(request.PrecedingText);
+        LastPrecedingGrapheme = GraphemeString.LastOf(PrecedingText);
         _precedingTailWords = new(() =>
         {
             var words = GraphemeString.Words(request.PrecedingText);
@@ -89,6 +90,8 @@ public sealed class SuggestionNormalizationContext
 
     /// <summary>The caret text with the line endings the output is compared in.</summary>
     internal string PrecedingText { get; }
+
+    internal Grapheme? LastPrecedingGrapheme { get; }
 
     /// <summary>The last <see cref="EchoSearchWords"/> whitespace-separated words before the caret.</summary>
     internal List<string> PrecedingTailWords => _precedingTailWords.Value;
@@ -208,7 +211,8 @@ public static partial class SuggestionTextNormalizer
 
         // Space management runs after echo suppression because stripping echoed words can expose a
         // leading space. When the preceding text already ends with whitespace that space is dropped.
-        // Otherwise it passes through as the word boundary the user needs.
+        // Keep meaningful word gaps while removing token spacing within Chinese text.
+        normalized = CjkSpacing.Normalize(normalized, context.LastPrecedingGrapheme);
         if (ScalarSets.EndsWithWhitespace(request.PrecedingText))
         {
             var graphemes = new GraphemeString(normalized);

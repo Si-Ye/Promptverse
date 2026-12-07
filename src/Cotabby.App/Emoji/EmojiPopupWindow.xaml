@@ -1,6 +1,7 @@
 <Window x:Class="Cotabby.App.Emoji.EmojiPopupWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:Cotabby.App.UI.Localization"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -30,7 +31,7 @@
                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="Cells" Orientation="Horizontal" VerticalAlignment="Center" />
                 </ScrollViewer>
-                <TextBlock x:Name="EmptyLabel" Text="No emoji" FontFamily="Segoe UI" FontSize="12"
+                <TextBlock x:Name="EmptyLabel" Text="{l:Localized 'No emoji'}" FontFamily="Segoe UI" FontSize="12"
                            Foreground="#80FFFFFF" VerticalAlignment="Center" />
             </Grid>
         </StackPanel>

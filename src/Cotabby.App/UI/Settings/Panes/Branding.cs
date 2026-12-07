@@ -2,12 +2,15 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using Cotabby.App.UI.Controls;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Settings.Panes;
 
 /// <summary>The logo, name and version block shared by the Home and About panes.</summary>
 internal static class Branding
 {
+    public const string Name = "Promptverse";
+
     /// <summary>The informational version without the commit suffix the SDK appends.</summary>
     public static string Version { get; } =
         typeof(Branding).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
@@ -15,10 +18,10 @@ internal static class Branding
 
     public static FrameworkElement Identity(string tagline)
     {
-        var name = Ui.Text("Cotabby");
+        var name = Ui.Text(Name);
         name.FontSize = 20;
         name.FontWeight = FontWeights.SemiBold;
-        var version = Ui.Text($"Version {Version}", "Caption");
+        var version = Ui.Text(F("Version {0}", Version), "Caption");
         version.Margin = new Thickness(10, 3, 0, 0);
         version.VerticalAlignment = VerticalAlignment.Center;
 

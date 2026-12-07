@@ -6,11 +6,12 @@ using Cotabby.App.Hosting;
 using Cotabby.App.Overlay;
 using Cotabby.App.Tray;
 using Cotabby.App.UI;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App;
 
 /// <summary>
-/// Application entry point. The app is tray-only, so there is no startup window.
+/// Application entry point. The app normally starts in the system tray.
 /// </summary>
 public partial class App : Application
 {
@@ -41,7 +42,7 @@ public partial class App : Application
         {
             _singleInstance.Dispose();
             _singleInstance = null;
-            MessageBox.Show("Cotabby is already running. Check the system tray.",
+            MessageBox.Show(T("Cotabby is already running. Check the system tray."),
                 "Cotabby", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
@@ -63,7 +64,7 @@ public partial class App : Application
             // Without a host there is no tray icon to quit from, so the process must not linger.
             string? logged = Log(ex, "Cotabby failed to start.");
             MessageBox.Show(
-                $"Cotabby could not start: {ex.Message}" + (logged is null ? "" : $"\n\nDetails are in {logged}"),
+                F("Cotabby could not start: {0}", ex.Message) + (logged is null ? "" : F("\n\nDetails are in {0}", logged)),
                 "Cotabby", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
             return;
@@ -71,7 +72,11 @@ public partial class App : Application
 
         _ = _host.LoadCachedModelAsync();
 
-        if (_host.Settings.ShowFirstRunWelcome)
+        if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase))
+        {
+            Dispatcher.BeginInvoke(() => SettingsWindow.ShowOrFocus(_host), DispatcherPriority.Background);
+        }
+        else if (_host.Settings.ShowFirstRunWelcome)
         {
             Dispatcher.BeginInvoke(() => WelcomeWindow.ShowFor(_host), DispatcherPriority.Background);
         }

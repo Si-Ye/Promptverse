@@ -6,6 +6,7 @@ namespace Cotabby.Core.Tests.Overlay;
 public sealed class GhostRowLayoutTests
 {
     private const string Long = " alpha bravo charlie delta echo foxtrot golf hotel";
+    private const string LongChinese = "显示今天早上已经检查窗户和桌面，接下来要把桌角的资料分门别类，再确认明天要带的东西是否都放进包里，最后写下三件需要先处理的事情。";
 
     // Every character is 10 wide.
     private static double Width(string text) => text.Length * 10;
@@ -41,9 +42,42 @@ public sealed class GhostRowLayoutTests
         Assert.True(layout.IsTruncated);
     }
 
+    [Theory]
+    [InlineData("完成。", 300, "完成。", false)]
+    [InlineData(LongChinese, 300, "显示今天早上已经检查窗户和桌面，接下来要把桌角的资料分门别", true)]
+    [InlineData("今天，去散步", 20, "今", true)]
+    [InlineData("看（这个）例子", 20, "看", true)]
+    [InlineData("先看README再继续", 40, "先看", true)]
+    [InlineData("𠀀\uFE00汉字", 30, "𠀀\uFE00", true)]
+    public void ChineseInOneRow_ShowsOnlyWhatFitsAtALineBreak(
+        string suggestion, double firstRow, string expected, bool truncated)
+    {
+        var layout = Assert.IsType<GhostRowLayout.Result>(Make(suggestion, firstRow, band: null));
+        Assert.Equal([expected], layout.Rows);
+        Assert.Equal(truncated, layout.IsTruncated);
+    }
+
     [Fact]
-    public void WithOneRow_NothingFittingDeclines() =>
-        Assert.Null(Make(" extraordinary", firstRow: 20, band: null));
+    public void ChineseWrapsWithoutSpacesAndKeepsClosingPunctuationWithItsText()
+    {
+        var layout = Assert.IsType<GhostRowLayout.Result>(Make("今天，去散步。", firstRow: 20, band: 40));
+        Assert.Equal(["今", "天，去散", "步。"], layout.Rows);
+        Assert.False(layout.IsTruncated);
+    }
+
+    [Fact]
+    public void WithOneRow_AWideFirstWordShowsTheGraphemesThatFit()
+    {
+        var layout = Assert.IsType<GhostRowLayout.Result>(Make(" extraordinary", firstRow: 20, band: null));
+        Assert.Equal([" e"], layout.Rows);
+        Assert.True(layout.IsTruncated);
+    }
+
+    [Theory]
+    [InlineData(" extraordinary", 10)]
+    [InlineData("👩‍💻继续", 40)]
+    public void APartialGraphemeOrWhitespaceAloneIsNotASuggestion(string text, double budget) =>
+        Assert.Null(Make(text, firstRow: budget, band: null));
 
     [Fact]
     public void TruncatedHead_DropsTheKeycapWhenItIsWhatCutsTheTextShort()
@@ -81,15 +115,31 @@ public sealed class GhostRowLayoutTests
     }
 
     [Fact]
-    public void AWordWiderThanTheBand_Declines() =>
-        Assert.Null(Make(" extraordinary", firstRow: 20, band: 50));
+    public void AWordWiderThanTheBand_UsesWholeGraphemesOnFollowingRows()
+    {
+        var layout = Assert.IsType<GhostRowLayout.Result>(Make(" extraordinary", firstRow: 20, band: 50));
+        Assert.Equal([" ", "extra", "ordin", "ary"], layout.Rows);
+        Assert.False(layout.IsTruncated);
+    }
 
     [Fact]
-    public void MoreThanSixRows_Declines()
+    public void MoreThanSixRows_ShowsTheVisiblePrefix()
     {
-        Assert.Null(Make(Long, firstRow: 70, band: 70));
-        Assert.NotNull(Make(" a b c d e f", firstRow: 20, band: 20));
-        Assert.Null(Make(" a b c d e f g", firstRow: 20, band: 20));
+        var layout = Assert.IsType<GhostRowLayout.Result>(Make(Long, firstRow: 70, band: 70));
+        Assert.Equal(GhostRowLayout.MaximumRows, layout.Rows.Count);
+        Assert.True(layout.IsTruncated);
+        Assert.False(Make(" a b c d e f", firstRow: 20, band: 20)!.IsTruncated);
+        Assert.True(Make(" a b c d e f g", firstRow: 20, band: 20)!.IsTruncated);
+    }
+
+    [Fact]
+    public void WhenOnlyTwoRowsAreVisible_KeepsTheChinesePrefixAndDropsTheHint()
+    {
+        var input = new GhostRowLayout.Input("今天完成窗边检查。", 20, 30, KeycapWidth: 20, RowLimit: 2);
+        var layout = Assert.IsType<GhostRowLayout.Result>(GhostRowLayout.Make(input, Width));
+        Assert.Equal(["今天", "完成窗"], layout.Rows);
+        Assert.True(layout.IsTruncated);
+        Assert.False(layout.ShowsKeycap);
     }
 
     [Fact]

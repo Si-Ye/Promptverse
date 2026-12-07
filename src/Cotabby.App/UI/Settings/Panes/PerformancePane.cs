@@ -6,6 +6,7 @@ using Cotabby.App.UI.Controls;
 using Cotabby.Core.Metrics;
 using Cotabby.Core.Suggestions;
 using Cotabby.Win32.Diagnostics;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI.Settings.Panes;
 
@@ -29,12 +30,12 @@ internal static class PerformancePane
         TextBlock shown = Value(), accepted = Value(), rate = Value(), words = Value(), since = Value();
         var resetQuality = new Button
         {
-            Content = "Reset",
-            ToolTip = "Start counting shown and accepted suggestions again from now.",
+            Content = T("Reset"),
+            ToolTip = T("Start counting shown and accepted suggestions again from now."),
         }.Styled("Btn");
-        var latency = Graph("Latency", "OrangeBrush");
+        var latency = Graph(T("Latency"), "OrangeBrush");
         latency.Line.ScaleFormat = ms => $"{ms:N0} ms";
-        latency.Line.EmptyMessage = "No suggestions yet";
+        latency.Line.EmptyMessage = T("No suggestions yet");
         var latencyCaption = Ui.Text("", "Caption");
         latencyCaption.Margin = new Thickness(0, 8, 0, 0);
         var chart = new StackPanel { Margin = new Thickness(0, 12, 0, 12), Children = { latency.View, latencyCaption } };
@@ -54,8 +55,8 @@ internal static class PerformancePane
             latency.Line.Show([.. samples.Select(ms => (double?)ms)], MetricSeries.UpperBound(samples.Select(ms => (double)ms), 100));
             latency.Value.Text = samples.Count == 0 ? Missing : $"{samples[^1]} ms";
             latencyCaption.Text = samples.Count == 0
-                ? "Type somewhere to see how long suggestions take."
-                : $"Median {samples.Order().ElementAt(samples.Count / 2)} ms · {samples.Count} most recent suggestions";
+                ? T("Type somewhere to see how long suggestions take.")
+                : F("Median {0} ms · {1} most recent suggestions", samples.Order().ElementAt(samples.Count / 2), samples.Count);
         }
 
         resetQuality.Click += (_, _) =>
@@ -75,38 +76,38 @@ internal static class PerformancePane
         };
         context.Closed += () => metrics.Changed -= OnMetricsChanged;
 
-        return new SettingsPane("Performance", "\uE9D9", "Resource use, suggestion quality and latency",
-            new SettingsCard("Live Resource Usage",
-                new SettingsRow("Resource Usage", "Live CPU, memory, and GPU graphs for the app.", LiveResources(context))
+        return new SettingsPane(T("Performance"), "\uE9D9", T("Resource use, suggestion quality and latency"),
+            new SettingsCard(T("Live Resource Usage"),
+                new SettingsRow(T("Resource Usage"), T("Live CPU, memory, and GPU graphs for the app."), LiveResources(context))
                     .Tagged("cpu processor memory ram gpu graphics usage resource graph chart live load monitor"),
                 Rows.Note(
-                    "Updated every second while this pane is open. CPU can exceed 100% across multiple cores. "
-                    + "Memory is the app's private memory. GPU is Cotabby's own share of the GPU, the busiest "
-                    + "engine as in Task Manager, where the Open Source engine runs its model. An OpenAI-compatible "
-                    + "endpoint such as Ollama runs outside Cotabby, so its work doesn't count toward it. The line "
-                    + "below the GPU graph covers every app on this PC.")),
-            new SettingsCard("Suggestion Quality",
-                r.Labeled("Counting Since",
-                    "When Cotabby started or the counters below were last reset. Words Completed is a lifetime count.",
+                    T("Updated every second while this pane is open. CPU can exceed 100% across multiple cores. "
+                        + "Memory is the app's private memory. GPU is Cotabby's own share of the GPU, the busiest "
+                        + "engine as in Task Manager, where the Open Source engine runs its model. An OpenAI-compatible "
+                        + "endpoint such as Ollama runs outside Cotabby, so its work doesn't count toward it. The line "
+                        + "below the GPU graph covers every app on this PC."))),
+            new SettingsCard(T("Suggestion Quality"),
+                r.Labeled(T("Counting Since"),
+                    T("When Cotabby started or the counters below were last reset. Words Completed is a lifetime count."),
                     Ui.Across(since, resetQuality))
                     .Tagged("quality stats counters reset clear restart since date start"),
-                r.Labeled("Suggestions Shown", "How many suggestions appeared since then.", shown)
+                r.Labeled(T("Suggestions Shown"), T("How many suggestions appeared since then."), shown)
                     .Tagged("quality stats counters"),
-                r.Labeled("Suggestions Accepted", "How many of them you accepted at least part of.", accepted)
+                r.Labeled(T("Suggestions Accepted"), T("How many of them you accepted at least part of."), accepted)
                     .Tagged("quality stats counters"),
-                r.Labeled("Acceptance Rate", "The share of shown suggestions you accepted.", rate)
+                r.Labeled(T("Acceptance Rate"), T("The share of shown suggestions you accepted."), rate)
                     .Tagged("quality stats percent"),
-                r.Labeled("Words Completed", "Words you have accepted from suggestions so far.", words)
+                r.Labeled(T("Words Completed"), T("Words you have accepted from suggestions so far."), words)
                     .Tagged("word count lifetime total")),
-            new SettingsCard("Latency",
-                r.Stacked("Latency", "How long recent suggestions took to appear.", chart)
+            new SettingsCard(T("Latency"),
+                r.Stacked(T("Latency"), T("How long recent suggestions took to appear."), chart)
                     .Tagged("speed timing duration recent requests chart graph milliseconds")),
-            new SettingsCard("Tracking",
-                r.Toggle("Enable Performance Tracking",
-                    $"Record the time, model and duration of every model request. Only the most recent {RequestLog.Capacity} are kept.",
+            new SettingsCard(T("Tracking"),
+                r.Toggle(T("Enable Performance Tracking"),
+                    F("Record the time, model and duration of every model request. Only the most recent {0} are kept.", RequestLog.Capacity),
                     s => s.PerformanceTracking, (s, v) => s.PerformanceTracking = v)
                     .Tagged("stopwatch timing log record requests"),
-                r.Stacked("Recent Requests", "", RecentRequests(context))
+                r.Stacked(T("Recent Requests"), "", RecentRequests(context))
                     .Tagged("request log history timing latency model clear")));
     }
 
@@ -115,7 +116,7 @@ internal static class PerformancePane
     {
         var log = context.Host.RequestLog;
         var rows = new StackPanel();
-        var clear = Ui.Button("Clear", log.Clear);
+        var clear = Ui.Button(T("Clear"), log.Clear);
         clear.HorizontalAlignment = HorizontalAlignment.Left;
         clear.Margin = new Thickness(0, 8, 0, 0);
 
@@ -127,8 +128,8 @@ internal static class PerformancePane
             if (entries.Count == 0)
             {
                 rows.Children.Add(Ui.Text(context.Settings.PerformanceTracking
-                    ? "No requests recorded yet. Type somewhere to record one."
-                    : "Performance tracking is off. Turn it on above to record requests.", "Caption"));
+                    ? T("No requests recorded yet. Type somewhere to record one.")
+                    : T("Performance tracking is off. Turn it on above to record requests."), "Caption"));
                 return;
             }
             foreach (var entry in entries.Reverse())
@@ -162,7 +163,7 @@ internal static class PerformancePane
         var store = new SystemMetricsStore(() => new SystemMetricsSampler());
         var cpu = Graph("CPU", "AccentBrush");
         cpu.Line.ScaleFormat = percent => $"{percent:N0}%";
-        var memory = Graph("Memory", "GreenBrush");
+        var memory = Graph(T("Memory"), "GreenBrush");
         memory.Line.ScaleFormat = mb => $"{mb:N0} MB";
         var gpu = Graph("GPU", "PurpleBrush");
         gpu.Line.ScaleFormat = percent => $"{percent:N0}%";
@@ -188,13 +189,13 @@ internal static class PerformancePane
             memory.Value.Text = latest is null ? Missing : $"{Megabytes(latest.MemoryBytes):N0} MB";
 
             // The first reading only sets the baseline, so an empty GPU graph is normal for a moment.
-            gpu.Line.EmptyMessage = samples.Count >= 3 ? "No GPU readings for Cotabby" : "Collecting…";
+            gpu.Line.EmptyMessage = samples.Count >= 3 ? T("No GPU readings for Cotabby") : T("Collecting…");
             gpu.Line.Show([.. samples.Select(s => s.GpuPercent)], 100);
             gpu.Value.Text = latest?.GpuPercent is { } share ? $"{share:N0}%" : Missing;
 
             string all = latest?.DeviceGpuPercent is { } percent ? $"{percent:N0}%" : Missing;
             string used = latest?.GpuMemoryBytes is { } bytes ? FormatBytes(bytes) : Missing;
-            device.Text = $"All apps: GPU {all} · GPU memory in use {used}";
+            device.Text = F("All apps: GPU {0} · GPU memory in use {1}", all, used);
         }
 
         // Readings arrive on a timer thread.

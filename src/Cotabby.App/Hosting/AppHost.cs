@@ -1,8 +1,10 @@
 using System.Net.Http;
+using System.IO;
 using Cotabby.App.Emoji;
 using Cotabby.App.Macros;
 using Cotabby.App.Overlay;
 using Cotabby.App.Settings;
+using Cotabby.App.UI.Localization;
 using Cotabby.App.UI.Controls;
 using Cotabby.Core.Context;
 using Cotabby.Core.Focus;
@@ -26,6 +28,7 @@ using Cotabby.Win32.Text;
 using Cotabby.Win32.Visual;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.Hosting;
 
@@ -86,8 +89,7 @@ public sealed class AppHost : IAsyncDisposable
     public OpenAICompatibleApiClient EndpointClient { get; }
     public IOpenAICompatibleCredentialStore EndpointCredentials { get; }
     public TypingHistoryStore TypingHistory { get; }
-    public RequestLog RequestLog { get; } = new(System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Cotabby", "request-log.json"));
+    public RequestLog RequestLog { get; }
 
     /// <summary>
     /// The model download the first-run window started, while it runs. Like upstream's, it carries
@@ -123,7 +125,7 @@ public sealed class AppHost : IAsyncDisposable
     /// Raised on the UI thread with a passing model status, such as loading after a switch back to
     /// the local engine. Null returns to the normal status.
     /// </summary>
-    public event Action<string?>? ModelStatusChanged;
+    public event Action<FormattableString?>? ModelStatusChanged;
 
     /// <summary>The engine the last apply saw, so a change of engine can load or free the local model.</summary>
     private EngineKind? _appliedEngine;
@@ -131,6 +133,14 @@ public sealed class AppHost : IAsyncDisposable
     public AppHost(
         SynchronizationContext ui, GhostOverlayWindow overlay, GhostOverlayWindow macroPreview,
         EmojiPopupWindow emojiPopup)
+        : this(ui, overlay, macroPreview, emojiPopup, dataDirectory: null)
+    {
+    }
+
+    /// <summary>Uses a separate profile and skips Windows sign-in registration when a directory is supplied.</summary>
+    internal AppHost(
+        SynchronizationContext ui, GhostOverlayWindow overlay, GhostOverlayWindow macroPreview,
+        EmojiPopupWindow emojiPopup, string? dataDirectory)
     {
         _ui = ui;
         _overlay = overlay;
@@ -138,7 +148,7 @@ public sealed class AppHost : IAsyncDisposable
         _saveTimer = new Timer(_ => _ui.Post(_ => SavePending(), null));
         _pauseEndTimer = new Timer(_ => _ui.Post(_ => ApplyFocusTracking(), null));
 
-        _fileLog = new FileLoggerProvider(LogPath);
+        _fileLog = new FileLoggerProvider(dataDirectory is null ? LogPath : Path.Combine(dataDirectory, "cotabby.log"));
         _loggers = LoggerFactory.Create(b =>
         {
             b.SetMinimumLevel(DebugLogging ? LogLevel.Debug : LogLevel.Information);
@@ -151,19 +161,25 @@ public sealed class AppHost : IAsyncDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Cotabby-Windows/0.2 (+https://github.com/Msde-7/cotabby-windows)");
 
-        SettingsStore = new SettingsStore();
+        SettingsStore = dataDirectory is null ? new SettingsStore() : SettingsStore.InDirectory(dataDirectory);
         Settings = SettingsStore.Load();
+        UiText.Current.Apply(Settings.InterfaceLanguage);
+        RequestLog = new RequestLog(Path.Combine(Path.GetDirectoryName(SettingsStore.Path)!, "request-log.json"));
         // The Run key is written only where it disagrees with the setting, so running another copy,
         // such as a dev build, does not repoint Open at Login to it. Defaults that stand in for a
         // file that could not be read are not the user's choice, so they leave the key alone. An
         // entry whose program is gone, such as a cleaned build folder, is pointed at this copy.
-        _launchAtLoginApplied = SettingsStore.CouldNotRead ? Settings.LaunchAtLogin
-            : Settings.LaunchAtLogin ? LaunchAtLogin.IsRegisteredToExistingApp()
-            : LaunchAtLogin.IsRegistered();
+        if (dataDirectory is null)
+        {
+            _launchAtLoginApplied = SettingsStore.CouldNotRead ? Settings.LaunchAtLogin
+                : Settings.LaunchAtLogin ? LaunchAtLogin.IsRegisteredToExistingApp()
+                : LaunchAtLogin.IsRegistered();
+        }
         Runtime = new LlamaRuntimeManager(loggers.CreateLogger<LlamaRuntimeManager>(), loggers);
         Downloader = new ModelDownloader(_http, loggers.CreateLogger<ModelDownloader>());
         EndpointClient = new OpenAICompatibleApiClient();
-        EndpointCredentials = new DpapiOpenAICompatibleCredentialStore();
+        EndpointCredentials = new DpapiOpenAICompatibleCredentialStore(
+            dataDirectory is null ? null : Path.Combine(dataDirectory, "endpoint-api-key.dat"));
 
         _spelling = new SymSpellCorrector(logger: loggers.CreateLogger<SymSpellCorrector>());
         _logger = loggers.CreateLogger("Cotabby.App");
@@ -186,8 +202,10 @@ public sealed class AppHost : IAsyncDisposable
         };
         // Typing history owns its own encrypted archive. Phrase shortcuts answer before the router
         // runs, and the live engine is read per request so the endpoint never gets one.
-        TypingHistory = new TypingHistoryStore(
-            DpapiTypingHistoryKeyStore.StandardVault(), Settings.TypingHistoryPreferences,
+        var historyVault = dataDirectory is null ? DpapiTypingHistoryKeyStore.StandardVault()
+            : new TypingHistoryVault(Path.Combine(dataDirectory, "TypingHistory.sealed"),
+                new DpapiTypingHistoryKeyStore(Path.Combine(dataDirectory, "typing-history.key")));
+        TypingHistory = new TypingHistoryStore(historyVault, Settings.TypingHistoryPreferences,
             logger: loggers.CreateLogger<TypingHistoryStore>());
         var historyAwareEngine = new TypingHistoryPhraseEngine(
             _router, TypingHistory, () => _router.UseEndpoint, () => Settings.TypingHistoryEnabled);
@@ -197,7 +215,8 @@ public sealed class AppHost : IAsyncDisposable
         // Inline features subscribe to the hook first so they see each key before the coordinator.
         EmojiPicker = new EmojiPickerController(
             _hook, focus, inserter, emojiPopup, overlay.Dispatcher,
-            loggers.CreateLogger<EmojiPickerController>());
+            loggers.CreateLogger<EmojiPickerController>(),
+            dataDirectory is null ? null : Path.Combine(dataDirectory, "emoji-usage.json"));
         _macros = new MacroController(_hook, focus, inserter, macroPreview, loggers.CreateLogger<MacroController>());
         _hook.KeyEvent += OnGlobalToggleKey;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -274,17 +293,17 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Whether suggestions can appear right now, and why not when they cannot.</summary>
     public (bool Ready, string Text) Status()
     {
-        if (!Settings.Enabled) return (false, "Cotabby is off");
-        if (Settings.Pause?.StatusText(DateTimeOffset.Now) is { } paused) return (false, paused);
+        if (!Settings.Enabled) return (false, T("Promptverse is off"));
+        if (UiLabels.PauseStatus(Settings.Pause, DateTimeOffset.Now) is { } paused) return (false, paused);
         if (Settings.Engine == EngineKind.Endpoint)
         {
             return Settings.EndpointModel.Length > 0
-                ? (true, $"Ready · {Settings.EndpointModel}")
-                : (false, "No endpoint model selected");
+                ? (true, F("Ready · {0}", Settings.EndpointModel))
+                : (false, T("No endpoint model selected"));
         }
         return Runtime is { IsReady: true, ActiveModel: { } model }
-            ? (true, $"Ready · {model.DisplayName}")
-            : (false, "No model loaded");
+            ? (true, F("Ready · {0}", model.DisplayName))
+            : (false, T("No model loaded"));
     }
 
     private void RecordRequest(int latencyMs)
@@ -323,6 +342,7 @@ public sealed class AppHost : IAsyncDisposable
 
     private void ApplySettings()
     {
+        UiText.Current.Apply(Settings.InterfaceLanguage);
         // An expired pause is dropped so the tray stops showing it.
         if (Settings.Pause?.IsActive(DateTimeOffset.Now) == false) Settings.Pause = null;
 
@@ -341,7 +361,7 @@ public sealed class AppHost : IAsyncDisposable
         _macroPreview.ApplyAppearance(Settings);
         // The Run key is written when the switch changes, or at startup when it disagrees with the
         // switch, not on every settings change.
-        if (_launchAtLoginApplied != Settings.LaunchAtLogin)
+        if (_launchAtLoginApplied is { } launchAtLogin && launchAtLogin != Settings.LaunchAtLogin)
         {
             LaunchAtLogin.Set(Settings.LaunchAtLogin);
             _launchAtLoginApplied = Settings.LaunchAtLogin;
@@ -440,17 +460,16 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Runs a model load with its passing status, and logs a failure. Never throws.</summary>
     private async Task LoadShowingStatusAsync(Func<Task<bool>> load)
     {
-        ModelStatusChanged?.Invoke("Loading model…");
-        string? status;
+        ModelStatusChanged?.Invoke($"Loading model…");
+        FormattableString? status = null;
         try
         {
-            bool loaded = await load();
-            status = loaded ? null : "No model yet. Open Settings to download one.";
+            if (!await load()) status = $"No model yet. Open Settings to download one.";
         }
         catch (Exception ex)
         {
             LogError(ex, "Loading the model failed.");
-            status = "Model load failed: " + ex.Message;
+            status = $"Model load failed: {ex.Message}";
         }
         // The endpoint may have been picked again while the model loaded. That switch frees it.
         ModelStatusChanged?.Invoke(Settings.Engine == EngineKind.Local ? status : null);

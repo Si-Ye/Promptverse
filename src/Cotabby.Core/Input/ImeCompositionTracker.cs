@@ -22,6 +22,8 @@ public sealed class ImeCompositionTracker
     /// <summary>The language of the converting input method, or 0 when none is converting.</summary>
     public int LanguageId { get; private set; }
 
+    public bool IsChinese => (LanguageId & 0x3FF) == LangChinese;
+
     // Keys typed into the composition, less the Backspaces since. A key can make less than one
     // character, so this over-counts and the hold errs toward lasting a little longer.
     private int _composedKeys;

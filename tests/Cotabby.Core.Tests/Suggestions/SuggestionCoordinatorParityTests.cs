@@ -8,6 +8,28 @@ public sealed class SuggestionCoordinatorParityTests : CoordinatorHarness
 {
     private const int JapaneseIme = 0x0411;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChineseModelSpacesAreAbsentFromTheGhostAndTabInsertion(bool stream)
+    {
+        Coordinator.Settings = SuggestionSettings.Default with
+        {
+            StreamWhileGenerating = stream, PredictAheadWhileTyping = false, Granularity = AcceptanceGranularity.Phrase,
+        };
+        Engine.Completion = request => CompletionPipeline.Normalize(" 今 天 安 装 Atlas v1.0 ，", "", request).Text;
+        if (stream) Engine.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Focus.Focus(Fields.Text("桌面记"));
+        Type("录");
+        const string clause = "今天安装 Atlas v1.0，";
+        await Shown(clause);
+        await KeysHandled();
+
+        Assert.True(Hook.Press(Keys.Tab()));
+        await Eventually(() => Focus.Current!.Text == "桌面记录" + clause, "Tab inserts the normalized Chinese clause");
+    }
+
     [Fact]
     public async Task Streaming_ShowsFinishedWordsWhileGenerating_ThenTheFinalAnswer()
     {

@@ -5,7 +5,9 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using Cotabby.App.Hosting;
 using Cotabby.App.UI.Controls;
+using Cotabby.App.UI.Localization;
 using Cotabby.App.UI.Settings;
+using static Cotabby.App.UI.Localization.UiText;
 
 namespace Cotabby.App.UI;
 
@@ -19,7 +21,9 @@ public partial class SettingsWindow : Window
     private static SettingsWindow? _instance;
 
     private readonly AppHost _host;
-    private readonly SettingsContext _context;
+    private readonly CancellationTokenSource _closing = new();
+    private SettingsContext _context = null!;
+    private string? _paneLanguage;
     private readonly List<PaneView> _panes = [];
     private readonly ScrollViewer _results = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
@@ -29,7 +33,21 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         WindowTheme.Follow(this);
 
-        _context = new SettingsContext(host, Navigate);
+        BuildPanes(0);
+        host.SettingsApplied += ApplySettings;
+        host.SetupDownloadChanged += Refresh;
+        // A model can finish loading from the tray while the window is in the background.
+        Activated += (_, _) => Refresh();
+    }
+
+    private void BuildPanes(int selected)
+    {
+        _paneLanguage = UiText.Current.Culture.Name;
+        Language = System.Windows.Markup.XmlLanguage.GetLanguage(_paneLanguage);
+        _context = new SettingsContext(_host, Navigate, _closing.Token);
+        NavList.Items.Clear();
+        Detail.Children.Clear();
+        _panes.Clear();
         foreach (var group in SettingsPanes.Build(_context))
         {
             for (int i = 0; i < group.Count; i++)
@@ -40,12 +58,30 @@ public partial class SettingsWindow : Window
             }
         }
         Detail.Children.Add(_results);
+        NavList.SelectedIndex = selected;
+        ShowDetail();
+    }
 
-        host.SettingsApplied += _context.Refresh;
-        host.SetupDownloadChanged += _context.Refresh;
-        // A model can finish loading from the tray while the window is in the background.
-        Activated += (_, _) => _context.Refresh();
-        NavList.SelectedIndex = 0;
+    private void Refresh() => _context.Refresh();
+
+    private void ApplySettings()
+    {
+        if (_paneLanguage == UiText.Current.Culture.Name)
+        {
+            Refresh();
+            return;
+        }
+
+        // Swap the content after the ComboBox finishes its SelectionChanged handler.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_closing.IsCancellationRequested || _paneLanguage == UiText.Current.Culture.Name) return;
+            int selected = Math.Max(0, NavList.SelectedIndex);
+            var offset = _panes[selected].VerticalOffset;
+            _context.Close();
+            BuildPanes(selected);
+            _panes[selected].ScrollToVerticalOffset(offset);
+        }, DispatcherPriority.Normal);
     }
 
     public static void ShowOrFocus(AppHost host)
@@ -76,9 +112,11 @@ public partial class SettingsWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
-        _host.SettingsApplied -= _context.Refresh;
-        _host.SetupDownloadChanged -= _context.Refresh;
+        _host.SettingsApplied -= ApplySettings;
+        _host.SetupDownloadChanged -= Refresh;
+        _closing.Cancel();
         _context.Close();
+        _closing.Dispose();
         _instance = null;
     }
 
@@ -121,7 +159,7 @@ public partial class SettingsWindow : Window
             // Title matches read as more relevant than a hit in the description or keywords.
             .OrderByDescending(match => match.Row.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
         foreach (var (pane, row) in matches) list.Children.Add(Result(pane, row));
-        if (list.Children.Count == 0) list.Children.Add(Ui.Text($"No settings match \u201C{query}\u201D.", "Caption"));
+        if (list.Children.Count == 0) list.Children.Add(Ui.Text(F("No settings match “{0}”.", query), "Caption"));
         return list;
     }
 
