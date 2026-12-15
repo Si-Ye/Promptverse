@@ -15,14 +15,20 @@ public sealed record LlamaGenerationOptions
     public required int MaxTokens { get; init; }
     public bool SingleLine { get; init; }
 
+    /// <summary>Keep an existing compatible checkpoint for a continuation generated ahead of the next input.</summary>
+    public bool IsContinuationPrefetch { get; init; }
+
     /// <summary>
     /// Receives the text generated so far after each token, on the decode thread. If it throws,
     /// the exception is logged, the decode carries on and the callback is not called again.
     /// </summary>
     public Action<string>? OnPartial { get; init; }
 
+    /// <summary>True once the normalized result has passed the user's upper bound.</summary>
+    internal Func<bool>? ReachedWordLimit { get; init; }
+
     /// <summary>
-    /// Minimum whitespace-separated words before a sentence end may stop decoding. The word-count
+    /// Minimum words or Han text elements before a sentence end may stop decoding. The word-count
     /// preset's lower bound, so a short sentence end does not cut a suggestion to one word.
     /// </summary>
     public int SentenceStopMinimumWords { get; init; }
@@ -286,7 +292,7 @@ public sealed class LlamaRuntimeCore : IDisposable
     /// </param>
     private PromptEvaluation EvaluatePrompt(
         LLamaToken[] promptTokens, bool refreshLastToken, int chunkSize, CancellationToken ct,
-        out int reused, out int lastLogitsIndex)
+        out int reused, out int lastLogitsIndex, bool isContinuationPrefetch = false)
     {
         var handle = _context.NativeHandle;
         int evalFrom = 0;
@@ -318,7 +324,7 @@ public sealed class LlamaRuntimeCore : IDisposable
         // only a few tokens saves it where evaluation starts, unless one near the end is kept.
         int checkpointAt = _checkpoint is null
             ? -1
-            : PartialStateReuse.CheckpointPosition(evalFrom, promptTokens.Length, _checkpoint.Position);
+            : PartialStateReuse.CheckpointPosition(evalFrom, promptTokens.Length, _checkpoint.Position, isContinuationPrefetch);
         if (checkpointAt > 0 && checkpointAt == evalFrom && _checkpoint!.Position != evalFrom) SaveCheckpoint(evalFrom);
 
         reused = evalFrom;
@@ -495,7 +501,8 @@ public sealed class LlamaRuntimeCore : IDisposable
         var sw = Stopwatch.StartNew();
 
         var evaluation = EvaluatePrompt(
-            promptTokens, refreshLastToken: true, (int)handle.BatchSize, ct, out int evalFrom, out int lastLogitsIndex);
+            promptTokens, refreshLastToken: true, (int)handle.BatchSize, ct, out int evalFrom, out int lastLogitsIndex,
+            options.IsContinuationPrefetch);
         if (evaluation != PromptEvaluation.Ready) return string.Empty;
         long prefillMs = sw.ElapsedMilliseconds;
 
@@ -583,6 +590,7 @@ public sealed class LlamaRuntimeCore : IDisposable
             // The text before the invalid bytes is published and can never grow, so further
             // tokens would only spend the budget.
             if (buffer.HasInvalidBytes) { stopReason = "invalid_utf8"; break; }
+            if (options.ReachedWordLimit?.Invoke() == true) { stopReason = "word_limit"; break; }
 
             if (DecodeStopPolicy.Verdict(
                     generatedText, tokensGenerated,

@@ -1,17 +1,187 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Automation.Text;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Cotabby.Core.Focus;
 using Cotabby.Win32.Focus;
 
 namespace Cotabby.Inference.Tests;
 
 public sealed class UiaEditableFieldTests
 {
+    private sealed class TestDocument : StackPanel
+    {
+        protected override AutomationPeer OnCreateAutomationPeer() => new DocumentPeer(this);
+    }
+
+    private sealed class DocumentPeer(TestDocument owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Document;
+        protected override string GetClassNameCore() => "SyntheticDocument";
+    }
+
+    // Chromium can expose an empty editor's name as document text. Narrowing a
+    // clone to the caret also shortens its parent range, but not a new range.
+    private sealed class HintEditor : FrameworkElement
+    {
+        public LineCase? Line { get; init; }
+        protected override AutomationPeer OnCreateAutomationPeer() => new HintPeer(this);
+    }
+
+    private sealed class HintPeer(HintEditor owner) : FrameworkElementAutomationPeer(owner), ITextProvider, IValueProvider
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Edit;
+        protected override string GetClassNameCore() => "SyntheticHint";
+        protected override bool HasKeyboardFocusCore() => true;
+        protected override bool IsOffscreenCore() => false;
+        public override object? GetPattern(PatternInterface pattern) =>
+            pattern is PatternInterface.Text or PatternInterface.Value ? this : base.GetPattern(pattern);
+
+        public string Value => owner.Line?.Value ?? "";
+        public bool IsReadOnly => owner.Line?.ReadOnly == true;
+        public void SetValue(string value) => throw new NotSupportedException();
+        public SupportedTextSelection SupportedTextSelection => SupportedTextSelection.Single;
+        public ITextRangeProvider DocumentRange => owner.Line is { } line
+            ? new HintRange(line.Document ?? line.Head + line.Tail, head: line.Head) : new HintRange(GetName());
+        public ITextRangeProvider[] GetSelection() => [new HintRange(owner.Line?.Selection ?? "")];
+        public ITextRangeProvider[] GetVisibleRanges() => [DocumentRange];
+        public ITextRangeProvider RangeFromChild(IRawElementProviderSimple child) => throw new NotSupportedException();
+        public ITextRangeProvider RangeFromPoint(Point screenLocation) => throw new NotSupportedException();
+    }
+
+    private sealed class HintRange(string text, HintRange? parent = null, string head = "") : ITextRangeProvider
+    {
+        private string _text = text;
+        public ITextRangeProvider Clone() => new HintRange(_text, this, head);
+        public string GetText(int maxLength) => maxLength < 0 ? _text : _text[..Math.Min(_text.Length, maxLength)];
+        public void MoveEndpointByRange(TextPatternRangeEndpoint endpoint, ITextRangeProvider target, TextPatternRangeEndpoint other)
+        {
+            if (endpoint != TextPatternRangeEndpoint.End || other != TextPatternRangeEndpoint.Start)
+                throw new NotSupportedException();
+            _text = head;
+            if (parent is not null) parent._text = parent.GetText(1);
+        }
+
+        public object GetAttributeValue(int id) => false;
+        public double[] GetBoundingRectangles() => [];
+        public IRawElementProviderSimple[] GetChildren() => [];
+        public IRawElementProviderSimple GetEnclosingElement() => throw new NotSupportedException();
+        public bool Compare(ITextRangeProvider range) => ReferenceEquals(this, range);
+        public int CompareEndpoints(TextPatternRangeEndpoint endpoint, ITextRangeProvider range, TextPatternRangeEndpoint other) => throw new NotSupportedException();
+        public void ExpandToEnclosingUnit(TextUnit unit) => throw new NotSupportedException();
+        public ITextRangeProvider FindAttribute(int id, object value, bool backward) => throw new NotSupportedException();
+        public ITextRangeProvider FindText(string value, bool backward, bool ignoreCase) => throw new NotSupportedException();
+        public int Move(TextUnit unit, int count) => throw new NotSupportedException();
+        public int MoveEndpointByUnit(TextPatternRangeEndpoint endpoint, TextUnit unit, int count) => throw new NotSupportedException();
+        public void Select() => throw new NotSupportedException();
+        public void AddToSelection() => throw new NotSupportedException();
+        public void RemoveFromSelection() => throw new NotSupportedException();
+        public void ScrollIntoView(bool alignToTop) => throw new NotSupportedException();
+    }
+
+    private static readonly string[] HintNames = ["wide", "narrow", "multi", "rich"];
+
+    private sealed record LineCase(string Id, string Head, string Tail, string Value, bool Extra = false,
+        string? Document = null, string Selection = "", bool ReadOnly = false);
+
+    private static readonly LineCase[] LineCases =
+    [
+        new("First", "第一行\n", "\n", "第一行\n", Extra: true),
+        new("Blank", "\n", "\n", "\n", Extra: true),
+        new("Two", "第一行\n\n", "\n", "第一行\n\n", Extra: true),
+        new("Mixed", "💡 A\n示例\n", "\n", "💡 A\n示例\n", Extra: true),
+        new("Real", "第一行\n", "\n", "第一行\n\n"),
+        new("Different", "第一行\n", "\n", "第二行\n"),
+        new("Empty", "第一行\n", "\n", ""),
+        new("After", "第一行\n", "\n尾文", "第一行\n"),
+        new("NotEmptyLine", "第一行", "\n", "第一行"),
+        new("Selection", "第一行\n", "\n", "第一行\n", Selection: "行"),
+        new("ReadOnly", "第一行\n", "\n", "第一行\n", ReadOnly: true),
+        new("DocumentChanged", "第一行\n", "\n", "第一行\n", Document: "第二行\n\n"),
+        new("Longer", "第一行\n", "\n", "第一行\n", Document: "第一行\n\n字"),
+    ];
+
+    private static void CheckLineBreak(AutomationElement root, string documentKey, LineCase test)
+    {
+        string id = "Line-" + test.Id;
+        var element = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+        Assert.NotNull(element);
+        var ids = element.GetRuntimeId();
+        var field = new FocusedField
+        {
+            ProcessName = "chrome", ProcessId = Environment.ProcessId, FieldId = id,
+            AutomationId = id, Label = "multi", BrowserDocumentKey = documentKey,
+            Text = test.Head + test.Tail, CaretOffset = test.Head.Length,
+            CaretRect = new(10, 30, 1, 20), FieldRect = new(0, 0, 200, 80),
+            IsSecure = false, IsSingleLine = false,
+        };
+        var actual = UiaFocusTracker.WithoutExtraWebBreak(element, field, ids);
+        if (!test.Extra)
+        {
+            Assert.Same(field, actual);
+            return;
+        }
+
+        Assert.Equal(field with { Text = test.Head }, actual);
+        Assert.Equal(test.Head, actual.PrecedingText);
+        Assert.Empty(actual.TrailingText);
+        Assert.Same(field, UiaFocusTracker.WithoutExtraWebBreak(element, field, [-1]));
+        foreach (var other in new[]
+        {
+            field with { ProcessName = "notepad" }, field with { ProcessId = Environment.ProcessId + 1 },
+            field with { IsSecure = true }, field with { HasSelection = true }, field with { IsOffscreen = true },
+            field with { IsSingleLine = true }, field with { HostIsPredicting = true }, field with { Label = "other" },
+            field with { BrowserDocumentKey = null }, field with { BrowserDocumentKey = "other" },
+            field with { AutomationId = "other" }, field with { FieldId = "" },
+            field with { CaretOffset = field.CaretOffset - 1 }, field with { CaretOffset = field.Text.Length },
+        })
+            Assert.Same(other, UiaFocusTracker.WithoutExtraWebBreak(element, other, ids));
+    }
+
+    private static void CheckSharedRange(AutomationElement root, string name)
+    {
+        var element = root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "SharedRange-" + name));
+        Assert.NotNull(element);
+        var pattern = (TextPattern)element.GetCurrentPattern(TextPattern.Pattern);
+        var original = pattern.DocumentRange;
+        int limit = name.Length + 1;
+        Assert.Equal(name, original.GetText(limit));
+        var head = original.Clone();
+        head.MoveEndpointByRange(TextPatternRangeEndpoint.End, Assert.Single(pattern.GetSelection()), TextPatternRangeEndpoint.Start);
+        Assert.Equal("", head.GetText(1));
+        Assert.Equal(name[..1], original.GetText(100));
+        Assert.Equal(name, pattern.DocumentRange.GetText(limit));
+
+        var read = typeof(UiaFocusTracker).GetMethod("ReadWebHintDocument", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var confirm = typeof(UiaFocusTracker).GetMethod("ConfirmsValue", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var field = new FocusedField
+        {
+            ProcessId = Environment.ProcessId, ProcessName = "chrome", FieldId = "box",
+            Text = name[..1], Label = name, CaretOffset = 0, IsSingleLine = true, IsSecure = false,
+            CaretRect = new(10, 10, 1, 20), FieldRect = new(0, 0, 200, 32),
+        };
+        var runtimeId = element.GetRuntimeId();
+        var verified = FieldReads.WithoutEmptyWebHint(field,
+            () => (bool)confirm.Invoke(null, [element, false, ""])!,
+            requested =>
+            {
+                Assert.Equal(limit, requested);
+                var text = (string?)read.Invoke(null, [element, field, runtimeId, requested]);
+                Assert.Equal(name, text);
+                return text;
+            });
+        Assert.Empty(verified.Text);
+        Assert.Null(read.Invoke(null, [element, field, new[] { -1 }, limit]));
+    }
+
     [Fact]
     public async Task CurrentAndCachedPatternsExcludeReadOnlyTextAndRichTextWithoutBlockingWritableControls()
     {
@@ -29,6 +199,32 @@ public sealed class UiaEditableFieldTests
                     Add("Rich" + readOnly, new RichTextBox(new FlowDocument(new Paragraph(new Run("Synthetic QA field")))) { IsReadOnly = readOnly });
                 }
                 void Add(string id, TextBoxBase control) { AutomationProperties.SetAutomationId(control, id); panel.Children.Add(control); }
+                foreach (bool empty in new[] { true, false })
+                {
+                    var editor = new TextBox { Text = empty ? "" : "wide" };
+                    AutomationProperties.SetName(editor, "wide");
+                    Add("Hint" + empty, editor);
+                }
+                foreach (string name in HintNames)
+                {
+                    var hint = new HintEditor { Height = 8 };
+                    AutomationProperties.SetAutomationId(hint, "SharedRange-" + name);
+                    AutomationProperties.SetName(hint, name);
+                    panel.Children.Add(hint);
+                }
+                var document = new TestDocument();
+                AutomationProperties.SetName(document, "Draft Alpha");
+                var box = new TextBox();
+                AutomationProperties.SetAutomationId(box, "DocumentEditor");
+                document.Children.Add(box);
+                foreach (var test in LineCases)
+                {
+                    var line = new HintEditor { Line = test };
+                    AutomationProperties.SetAutomationId(line, "Line-" + test.Id);
+                    AutomationProperties.SetName(line, "multi");
+                    document.Children.Add(line);
+                }
+                panel.Children.Add(document);
                 var password = new PasswordBox();
                 AutomationProperties.SetAutomationId(password, "Password");
                 panel.Children.Add(password);
@@ -69,6 +265,46 @@ public sealed class UiaEditableFieldTests
                                 Assert.Equal(element.Current.IsOffscreen, cached.Cached.IsOffscreen);
                                 Assert.Equal(expected, (bool)decide.Invoke(null, [cached, cached.Cached, true])!);
                             }
+                            var confirm = typeof(UiaFocusTracker).GetMethod("ConfirmsValue",
+                                BindingFlags.Static | BindingFlags.NonPublic)!;
+                            foreach (bool empty in new[] { true, false })
+                            {
+                                stage = "checking synthetic hint versus literal text";
+                                var element = root.FindFirst(TreeScope.Descendants,
+                                    new PropertyCondition(AutomationElement.AutomationIdProperty, "Hint" + empty));
+                                Assert.NotNull(element);
+                                Assert.Equal("wide", element.Current.Name);
+                                Assert.Equal(empty, (bool)confirm.Invoke(null, [element, false, ""])!);
+                                var cached = element.GetUpdatedCache((CacheRequest)makeCache.Invoke(null, null)!);
+                                Assert.Equal(empty, (bool)confirm.Invoke(null, [cached, true, ""])!);
+                                Assert.Equal(!empty, (bool)confirm.Invoke(null, [cached, true, "wide"])!);
+                            }
+                            stage = "reading the full hint after the cloned range moved";
+                            foreach (string name in HintNames) CheckSharedRange(root, name);
+                            stage = "checking a changing document on the same hidden provider";
+                            var readDocument = typeof(UiaFocusTracker).GetMethod("TryReadBrowserDocument",
+                                BindingFlags.Static | BindingFlags.NonPublic)!;
+                            string? ReadKey(string id)
+                            {
+                                var element = root.FindFirst(TreeScope.Descendants,
+                                    new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+                                Assert.NotNull(element);
+                                object?[] args = [element, Environment.ProcessId, null];
+                                Assert.True((bool)readDocument.Invoke(null, args)!);
+                                return (string?)args[2];
+                            }
+                            var original = Assert.IsType<string>(ReadKey("DocumentEditor"));
+                            Assert.DoesNotContain("Alpha", original);
+                            foreach (var test in LineCases)
+                            {
+                                stage = "checking multiline input " + test.Id;
+                                CheckLineBreak(root, original, test);
+                            }
+                            dispatcher.Invoke(() => AutomationProperties.SetName(document, "(3) Draft Alpha"));
+                            Assert.Equal(original, ReadKey("DocumentEditor"));
+                            dispatcher.Invoke(() => AutomationProperties.SetName(document, "Draft Beta"));
+                            Assert.NotEqual(original, Assert.IsType<string>(ReadKey("DocumentEditor")));
+                            Assert.Null(ReadKey("TextFalse"));
                             var secure = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "Password"));
                             Assert.True(secure.Current.IsPassword);
                             done.TrySetResult();

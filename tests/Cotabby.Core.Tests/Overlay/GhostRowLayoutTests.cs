@@ -5,6 +5,22 @@ namespace Cotabby.Core.Tests.Overlay;
 
 public sealed class GhostRowLayoutTests
 {
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r")]
+    [InlineData("\r\n")]
+    [InlineData("   \r\n")]
+    [InlineData("\r\n\r\n")]
+    [InlineData("   ")]
+    public void FinalVisibleRowDoesNotConsumeTheNextRowsSeparator(string separator)
+    {
+        const string shown = "春风吹过山谷带来兰花清香";
+        string text = shown + separator + "明天见";
+        var layout = GhostRowLayout.Make(new(text, 32, 160, RowLimit: 2), s => s.Length * 16)!;
+        Assert.Equal(shown, text[..layout.VisibleLength]);
+        Assert.True(layout.IsTruncated);
+    }
+
     [Fact]
     public void VisibleLengthTracksTheOriginalUnicodePrefixAcrossSoftAndHardWraps()
     {
@@ -208,9 +224,10 @@ public sealed class GhostCardPlacementTests
         Assert.Equal(124, GhostCardPlacement.Top(Caret, Field, 4));
 
     [Theory]
-    [InlineData(" world", "world")]
-    [InlineData(" one\ntwo  three ", "one two three")]
+    [InlineData(" world", " world")]
+    [InlineData(" one\ntwo  three ", " one\ntwo  three")]
+    [InlineData("a\r\n  b\r\n  ", "a\r\n  b")]
     [InlineData("   ", "")]
-    public void CardText_IsOneLineWithCollapsedSpaces(string suggestion, string expected) =>
+    public void CardText_IsAnExactPrefixWithVisibleBreaksAndSpacing(string suggestion, string expected) =>
         Assert.Equal(expected, GhostCardPlacement.CardText(suggestion));
 }

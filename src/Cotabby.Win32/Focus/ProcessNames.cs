@@ -58,6 +58,24 @@ internal static partial class ProcessNames
         }
     }
 
+    internal static unsafe bool IsPackagedNotepad(int pid)
+    {
+        const string family = "Microsoft.WindowsNotepad_8wekyb3d8bbwe";
+        IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (process == IntPtr.Zero) return false;
+        try
+        {
+            uint size = (uint)family.Length + 1;
+            char* buffer = stackalloc char[(int)size];
+            return GetPackageFamilyName(process, ref size, buffer) == 0 && size == family.Length + 1
+                && new ReadOnlySpan<char>(buffer, family.Length).Equals(family, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { CloseHandle(process); }
+    }
+
+    [LibraryImport("kernel32.dll")]
+    private static unsafe partial int GetPackageFamilyName(IntPtr process, ref uint size, char* name);
+
     private static string ProcessName(int pid)
     {
         try

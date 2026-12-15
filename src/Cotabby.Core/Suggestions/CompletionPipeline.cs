@@ -50,27 +50,68 @@ public sealed class CompletionNormalizer
 {
     private readonly SuggestionNormalizationContext _text;
     private readonly Lazy<ContextEchoGuard.Prepared> _echo;
+    private readonly ContextEchoGuard.Prepared _instruction;
+    private readonly SuggestionWordRange? _range;
 
     public CompletionNormalizer(string prompt, SuggestionRequest request)
     {
+        _instruction = ContextEchoGuard.Prepare(request.LanguageInstruction, "");
+        _range = request.WordRange;
         _text = new SuggestionNormalizationContext(
             new SuggestionNormalizationRequest(
                 Prompt: prompt,
                 PrecedingText: request.Prefix,
                 TrailingText: request.Suffix,
-                IsMultiLineEnabled: !request.SingleLine,
-                WordRange: request.WordRange));
+                IsMultiLineEnabled: !request.SingleLine));
         // Text that only continues the screen or the prompt's own notes is no suggestion, however clean it is.
         _echo = new(() => ContextEchoGuard.Prepare(
             string.Join('\n', new[] { request.ScreenContext, request.LanguageInstruction }.Concat(request.SurfaceLines)),
             request.Prefix));
     }
 
-    public SuggestionNormalizationResult Normalize(string raw)
+    public SuggestionNormalizationResult Normalize(string raw) => Normalize(raw, preview: false, out _);
+
+    private SuggestionNormalizationResult Normalize(string raw, bool preview, out bool pastLimit)
     {
-        var normalized = SuggestionTextNormalizer.NormalizeDetailed(raw, _text);
-        return normalized.Text.Length == 0
-            ? normalized
-            : normalized with { Text = ContextEchoGuard.Trim(normalized.Text, _echo.Value) };
+        pastLimit = false;
+        var normalized = SuggestionTextNormalizer.NormalizeDetailed(raw, _text, preview);
+        if (normalized.Text.Length == 0) return normalized;
+        string text = ContextEchoGuard.Trim(normalized.Text, _echo.Value);
+        text = ContextEchoGuard.TrimPending(text, _instruction, instruction: true);
+        if (text.Length > 0 && text != normalized.Text && !CompletionContentPolicy.HasWordContent(text))
+            return new("", CompletionSuppressionReason.Scaffolding);
+        // Check the *uncut* result. A word beyond the budget may prove that an apparent
+        // copy is ordinary writing, or that the entire line will have to be withheld.
+        // Even a decode without a preview callback must wait for that distinction.
+        int confirmed = preview ? ContextEchoGuard.TrimPending(text, _echo.Value).Length : text.Length;
+        if (_range is { } range)
+        {
+            string trimmed = SuggestionLengthPolicy.Trimmed(text, range.LowWords, range.HighWords);
+            pastLimit = trimmed.Length < text.Length && trimmed.Length <= confirmed;
+            text = trimmed;
+        }
+        if (confirmed < text.Length) text = text[..confirmed];
+        return normalized with { Text = text };
+    }
+
+    /// <summary>Report a retraction when a later token trips a filter.</summary>
+    public Action<string> Reporter(Action<string>? report, Action? reachedLimit = null)
+    {
+        bool sent = false;
+        return raw =>
+        {
+            string next = Normalize(raw, preview: true, out bool pastLimit).Text;
+            // A prompt echo will be stripped once it is complete. Only withhold its
+            // actual prefix, not arbitrary words the user also typed elsewhere.
+            var beginning = raw.AsSpan().TrimStart();
+            if (_text.Prompt.AsSpan().TrimStart().StartsWith(beginning, StringComparison.Ordinal)
+                || _text.PrecedingText.AsSpan().TrimStart().StartsWith(beginning, StringComparison.Ordinal))
+                next = "";
+            else if (pastLimit) reachedLimit?.Invoke();
+            if (report is null) return;
+            if (!CompletionContentPolicy.HasWordContent(next)) next = "";
+            if (next.Length > 0 || sent) report(next);
+            sent = next.Length > 0;
+        };
     }
 }

@@ -1,3 +1,4 @@
+using Cotabby.Core.Context;
 using Cotabby.Core.Focus;
 
 namespace Cotabby.Core.Suggestions;
@@ -135,7 +136,11 @@ public sealed class TypingPrediction(FocusedField field, long sequence, Cancella
     /// before the caret may differ, by what the user typed since.
     /// </summary>
     public static bool IsSameCaretPlace(FocusedField field, FocusedField live) =>
-        !live.IsSecure && !live.HasSelection && live.IsSameField(field)
+        !live.IsSecure && !live.HasSelection && !live.HostIsPredicting && !live.IsOffscreen
+        && live.CaretOffset == live.PrecedingLength && live.IsSameField(field)
+        && live.HelpText == field.HelpText
+        && live.BrowserDocumentKey == field.BrowserDocumentKey
+        && ScreenContextSource.TitleKey(live.WindowTitle) == ScreenContextSource.TitleKey(field.WindowTitle)
         && Normalized(live.TrailingText) == Normalized(field.TrailingText);
 
     private static string Normalized(string text) => SuggestionSessionReconciler.ComparisonNormalized(text);

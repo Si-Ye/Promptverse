@@ -15,23 +15,24 @@ public sealed partial class SuggestionCoordinator
             int pid = field?.ProcessId ?? 0;
             string previousIdentity = _focusIdentity;
             _focusIdentity = field is null ? "" : FocusIdentity(field);
+            if (previousIdentity != _focusIdentity) _unconfirmedAt = -1;
             _identityReadAt = _clock.GetTimestamp();
             _closedField = null;
-            if (previousIdentity != _focusIdentity)
+            bool unavailable = field is null || field.HasSelection || field.IsSecure || field.HostIsPredicting || field.IsOffscreen;
+            if (previousIdentity != _focusIdentity || unavailable)
             {
                 _ime.Reset();
-                _compositionStart = null;
-                PrewarmField(field);
+                ClearCompositionSnapshot();
+                if (!unavailable) PrewarmField(field);
             }
-            _ime.Observe(field?.ImeLanguageId ?? 0);
+            ObserveIme(field?.ImeLanguageId ?? 0);
             TrackScreen(field);
             bool sameHost = pid != 0 && (_focusedPid == 0 || pid == _focusedPid);
             _focusedPid = pid;
-            // A host that names no field, or names the same one again, is the same place. Another
-            // named field in the same app is a different place, so work for the old one stops.
+            // An unnamed editor can change conversations without changing its process.
             string fieldId = field?.FieldId ?? "";
-            bool sameField = fieldId.Length == 0 || previousIdentity.Length == 0 || previousIdentity == _focusIdentity;
-            if (sameHost && sameField && (_sessionField is null || _sessionField.FieldId == fieldId)) return;
+            bool sameField = previousIdentity.Length == 0 || previousIdentity == _focusIdentity;
+            if (!unavailable && sameHost && sameField && (_sessionField is null || _sessionField.FieldId == fieldId)) return;
             SetPublishBaseline(null);
             CancelSession("focus moved");
             CancelPrefetch();
@@ -47,10 +48,17 @@ public sealed partial class SuggestionCoordinator
 
         if (InlineCaptureActive?.Invoke() == true)
         {
-            Post(() => CancelSession("inline capture active"));
+            Post(() =>
+            {
+                ClearCompositionSnapshot();
+                CancelSession("inline capture active");
+            });
             return;
         }
 
+        // Presentation publishes the new offer before retiring its predecessor's
+        // ownership. Read in the opposite order so the handoff has no gap.
+        var ownership = _ownership;
         if (_offer is { } offer)
         {
             bool word = offer.AcceptWord.Matches(ev);
@@ -62,19 +70,16 @@ public sealed partial class SuggestionCoordinator
                 // Upstream inserts inside its event tap, so the next key always lands after the
                 // accepted text. Here the hook holds every key typed from now on until it has.
                 var hold = _hook.BeginHold();
-                // The accept is queued before the work is cancelled. Cancelling can end a streamed
-                // request at once, and its cleanup must not reach the UI context ahead of the accept.
-                PostAccept(all, ev.IsRepeat, hold);
-                _work.Cancel();
+                PostAccept(offer, all, ev.IsRepeat, hold);
                 return;
             }
         }
-        else if (_ownership is { } ownership
+        else if (ownership is not null
                  && ownership.AcceptWord.Matches(ev)
                  && _clock.GetTimestamp() < ownership.ExpiresAt)
         {
             args.Suppress = true;
-            Post(() => _queuedAccept = _ownership is not null);
+            QueueContinuationKey(ownership, _hook.BeginHold());
             return;
         }
 
@@ -83,11 +88,18 @@ public sealed partial class SuggestionCoordinator
     }
 
     // Kept out of OnKeyEvent so its locals are not captured, which would allocate on every hook callback.
-    private void PostAccept(bool all, bool isRepeat, IKeyHold hold) => Post(() =>
+    private void PostAccept(Offer offer, bool all, bool isRepeat, IKeyHold hold) => Post(() =>
     {
+        if (!all && _session is null && _ownership is { } owner && owner.RequestId == offer.RequestId)
+        {
+            QueueContinuationKey(owner, hold);
+            return;
+        }
         try
         {
-            Accept(all, isRepeat, hold);
+            if (_session?.RequestId != offer.RequestId)
+                GiveBackAcceptKey(hold, "the offered request has ended");
+            else Accept(all, isRepeat, hold, offer);
         }
         finally
         {
@@ -117,6 +129,7 @@ public sealed partial class SuggestionCoordinator
         if (PausedReason() is { } reason)
         {
             _logger.LogDebug("Key ignored: {Reason}", reason);
+            ClearCompositionSnapshot();
             CancelSession(reason);
             return;
         }
@@ -129,6 +142,9 @@ public sealed partial class SuggestionCoordinator
         }
         _cadence.Record(_focusIdentity, ev.Kind == KeyKind.Character ? ev.Character.ToString() : "", Now());
 
+        // A key posted before EndStream can reach the dispatcher after the decode has
+        // withdrawn its answer. Do not let Advance detach and preserve a revoked tail.
+        if (_streaming is { Revoked: true }) CancelSession("the stream retracted its offer", remember: false);
         if (_session is { } session)
         {
             // Like upstream, Enter and shortcuts that do not edit turn the suggestion down as Escape does.
@@ -149,9 +165,11 @@ public sealed partial class SuggestionCoordinator
                     // dropped. Its generation would hold the engine for nothing.
                     if (IsStreaming(session.RequestId)) _work.Cancel();
                     _session = next;
-                    _streamingRequestId = null;
+                    _sessionOffset += session.PredictedText.Length - next.PredictedText.Length;
+                    _streaming = null;
                     _expectedPreceding += ev.Character;
                     if (!_overlay.Update(next.VisibleText)) _offer = null;
+                    else PublishOffer();
                     LogFailure(ReanchorAsync(next.RequestId, HostPublishPollMs), "Moving the suggestion to the caret");
                     PrefetchContinuation(next);
                     return;
@@ -191,6 +209,7 @@ public sealed partial class SuggestionCoordinator
 
     private void TrackForHostPublish(KeyboardEvent ev)
     {
+        ForgetPendingInput();
         // Read off the UI context before an automatic typo fix.
         Interlocked.Increment(ref _keySequence);
         if (ev.HasNonShiftModifier || ev.Kind is not (KeyKind.Character or KeyKind.Backspace))
@@ -217,25 +236,55 @@ public sealed partial class SuggestionCoordinator
     private bool HoldsForComposition(KeyboardEvent ev)
     {
         bool wasComposing = _ime.IsComposing;
-        bool committed = _ime.Key(ev);
+        bool separator = wasComposing && _ime.IsChinese && ev.Kind == KeyKind.Character
+            && ev.Character == '\'' && !ev.HasNonShiftModifier && CanContinuePinyin();
+        bool committed = _ime.Key(ev, separator);
         if (_ime.IsComposing)
         {
             // The field as it was before the composition. Reads while composing bring the composed
             // text into the tracker's snapshot, and a commit that leaves the text as it is would
             // then look like no change at all.
-            if (!wasComposing) _compositionStart = _focus.Current;
+            if (!wasComposing) BeginComposition();
+            if (_ime.IsChinese && _compositionStart is { IsSecure: false, HasSelection: false })
+            {
+                if (ev.Kind == KeyKind.Backspace)
+                {
+                    _observedClear = null;
+                    _pinyinSteps?.TryPop(out _lastRemoved);
+                }
+                else if (ev.Kind == KeyKind.Character)
+                {
+                    var steps = _pinyinSteps ??= new Stack<PinyinKeys>();
+                    if (steps.Count >= MaxPinyinSteps) ClearCompositionSnapshot();
+                    else
+                    {
+                        steps.TryPeek(out var previous);
+                        // The separator occupies a Backspace step but contributes no letter.
+                        steps.Push(separator ? previous : previous.Add(ev.Character));
+                        if (steps.Count == MaxPinyinSteps) _lastRemoved = default;
+                    }
+                }
+            }
             if (_session is not null) CancelSession("the input method is composing");
             _prediction = null;
             _work.Cancel();
             ReobserveIme();
             return true;
         }
-        var start = _compositionStart;
-        _compositionStart = null;
+        var start = _needsClearProof ? null : _compositionStart;
+        // Enter explicitly commits Latin text. Space, punctuation and candidate
+        // numbers can leave romanized preedit text visible for a few more reads.
+        var pinyin = committed && _ime.IsChinese && ev.Kind == KeyKind.Character
+            ? new PinyinSelection(_pinyinSteps, _lastRemoved, _observedClear is not null) : null;
+        if (pinyin is { AfterClear: true }) start = _observedClear;
+        if (pinyin is not null) _unconfirmedAt = _keySequence;
+        ClearCompositionSnapshot();
         if (!committed) return false;
+        // A pause, timeout or overflow discarded the evidence for this composition.
+        if (_ime.IsChinese && start is null) return true;
         // The commit replaces the composition in the field, which a key count cannot follow.
         SetPublishBaseline(start ?? _focus.Current, awaitsChange: true);
-        SchedulePrediction(typed: null, requiresTextChange: _ime.IsChinese, chineseImeCommit: _ime.IsChinese);
+        SchedulePrediction(typed: null, requiresTextChange: _ime.IsChinese, chineseImeCommit: _ime.IsChinese, pinyin: pinyin);
         return true;
     }
 
@@ -246,20 +295,26 @@ public sealed partial class SuggestionCoordinator
     /// </summary>
     /// <remarks>
     /// The focus tracker only reads the whole field, so a burst of composing keys shares one read
-    /// per <see cref="ImeReobserveInterval"/>. A key inside the interval reads at its end.
+    /// per <see cref="ImeReobserveInterval"/>. Only a possible web clear that raced
+    /// a key gets a single earlier recheck, still off the hook and UI threads.
     /// </remarks>
-    private void ReobserveIme()
+    private void ReobserveIme(bool recheckClear = false)
     {
         if (_imeReobserving) return;
         _imeReobserving = true;
-        var wait = ImeReobserveInterval - _clock.GetElapsedTime(_imeObservedAt);
+        long version = _compositionVersion;
+        var wait = recheckClear ? TimeSpan.FromMilliseconds(CommitRetryMs[0])
+            : ImeReobserveInterval - _clock.GetElapsedTime(_imeObservedAt);
         _ = Task.Run(async () =>
         {
             FocusedField? field = null;
+            long sequence = -1;
             try
             {
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, _clock).ConfigureAwait(false);
-                field = _focus.Refresh();
+                sequence = Interlocked.Read(ref _keySequence);
+                if (!recheckClear || version == Interlocked.Read(ref _compositionVersion))
+                    field = _focus.Refresh();
             }
             catch (Exception ex)
             {
@@ -269,7 +324,9 @@ public sealed partial class SuggestionCoordinator
             {
                 _imeReobserving = false;
                 _imeObservedAt = _clock.GetTimestamp();
-                if (field is not null && FocusIdentity(field) == _focusIdentity) _ime.Observe(field.ImeLanguageId);
+                if (_ime.IsComposing && version == _compositionVersion)
+                    ObserveClearedInput(field, sequence);
+                if (field is not null && FocusIdentity(field) == _focusIdentity) ObserveIme(field.ImeLanguageId);
             });
         });
     }
@@ -311,7 +368,7 @@ public sealed partial class SuggestionCoordinator
     /// </summary>
     private void OnScreenExcerptChanged(FocusedField field) => Post(() =>
     {
-        if (_disposed || FocusIdentity(field) != _focusIdentity) return;
+        if (_disposed || FocusIdentity(field) != _focusIdentity || WaitingForIme) return;
         // Upstream asks again on every change of the screen text. A window whose text keeps changing
         // on its own, such as a clock, a feed or a game beside the field, then generates every few
         // seconds while nobody types, and each answer replaces the last. So after the first read
@@ -330,14 +387,7 @@ public sealed partial class SuggestionCoordinator
             _screenRegeneratedAt = Volatile.Read(ref _keySequence);
         }
         // A quick second press after the last chunk still goes to the continuation asked for below.
-        var ownership = _ownership;
-        bool queuedAccept = _queuedAccept;
-        CancelSession("the screen text changed", remember: false);
-        if (ownership is { } owned && _clock.GetTimestamp() < owned.ExpiresAt)
-        {
-            _ownership = owned;
-            _queuedAccept = queuedAccept;
-        }
+        CancelSession("the screen text changed", remember: false, keepOwnership: true);
         CancelPrefetch();
         _anchors.Clear();
         // The read waits for keys the app has not shown yet, as the request they started would

@@ -17,8 +17,8 @@ public sealed class SwitchableFocusTracker : IFocusTracker
 {
     private readonly IFocusTracker _inner;
     private readonly object _gate = new();
-    private bool _started;
-    private bool _enabled = true;
+    private volatile bool _started;
+    private volatile bool _enabled = true;
 
     public SwitchableFocusTracker(IFocusTracker inner)
     {
@@ -64,8 +64,11 @@ public sealed class SwitchableFocusTracker : IFocusTracker
             if (!_started) return;
             if (!enabled)
             {
-                _inner.Stop();
-                FocusChanged?.Invoke(this, null);
+                // Removing a UIA subscription can take seconds. Invalidate the
+                // previous field now, before a fresh key-triggered read on resume
+                // can produce a new offer. Never send a second reset on return.
+                try { FocusChanged?.Invoke(this, null); }
+                finally { _inner.Stop(); }
                 return;
             }
         }
@@ -76,7 +79,7 @@ public sealed class SwitchableFocusTracker : IFocusTracker
     /// <summary>
     /// Starts the inner tracker outside the gate: its first read of the focused field can be held up
     /// by a hung app, and switching off or quitting must not wait for it. Tracking switched off or
-    /// stopped meanwhile is stopped again, and listeners told focus left when it was switched off.
+    /// stopped meanwhile is stopped again. Switching off already notified the listeners.
     /// </summary>
     private void StartInner()
     {
@@ -85,7 +88,6 @@ public sealed class SwitchableFocusTracker : IFocusTracker
         {
             if (_started && _enabled) return;
             _inner.Stop();
-            if (_started) FocusChanged?.Invoke(this, null);
         }
     }
 
@@ -95,5 +97,9 @@ public sealed class SwitchableFocusTracker : IFocusTracker
         _inner.Dispose();
     }
 
-    private void OnInnerFocusChanged(object? sender, FocusedField? field) => FocusChanged?.Invoke(this, field);
+    private void OnInnerFocusChanged(object? sender, FocusedField? field)
+    {
+        // Unsubscribing may wait for this callback, so do not take _gate here.
+        if (_started && _enabled) FocusChanged?.Invoke(this, field);
+    }
 }

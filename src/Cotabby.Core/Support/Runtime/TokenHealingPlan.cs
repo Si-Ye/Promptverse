@@ -43,7 +43,10 @@ public sealed class TokenHealingPlan
             }
         }
 
-        if (replay.Length > 0 && GraphemeString.LastOf(prompt) is { IsLetterOrNumber: true })
+        // Han runs need no whitespace-delimited word replay. Keep the exact last-token
+        // healing above, without sampling the preceding characters again one by one.
+        if (replay.Length > 0 && GraphemeString.LastOf(prompt) is { IsLetterOrNumber: true } last
+            && !ScalarSets.IsHan(last.Scalar))
         {
             int needed = CurrentWordByteCount(prompt);
             while (needed <= TokenHealingBuffer.MaximumHealedTokenBytes && replay.Length < needed && keptCount > 1)

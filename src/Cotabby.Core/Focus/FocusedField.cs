@@ -58,6 +58,9 @@ public sealed record FocusedField
     /// <summary>True when a non-empty range of text is selected.</summary>
     public bool HasSelection { get; init; }
 
+    /// <summary>Both text and value providers reported the sole line break of a blank composer.</summary>
+    public bool SingleBreakValueConfirmed { get; init; }
+
     /// <summary>True while the host shows a prediction of its own at the caret, which is left out of <see cref="Text"/>.</summary>
     public bool HostIsPredicting { get; init; }
 
@@ -79,6 +82,22 @@ public sealed record FocusedField
     /// <summary>Class name. In Chromium hosts this is the DOM class list.</summary>
     public string ClassName { get; init; } = "";
 
+    /// <summary>The editable control reported by UI Automation, or zero when unavailable.</summary>
+    public int NativeWindowHandle { get; init; }
+
+    /// <summary>The foreground window whose title was read for this snapshot.</summary>
+    public long ForegroundWindowHandle { get; init; }
+
+    /// <summary>Identifies a candidate for Notepad-specific checks. It does not authorize a window message.</summary>
+    public bool IsNotepadDocument => ProcessName.Equals("Notepad", StringComparison.OrdinalIgnoreCase)
+        && ClassName.Equals("RichEditD2DPT", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Extra binding required both before writing and when confirming the result.</summary>
+    public bool MatchesNotepadEditor(FocusedField live) => IsNotepadDocument && live.IsNotepadDocument
+        && NativeWindowHandle == live.NativeWindowHandle && ForegroundWindowHandle == live.ForegroundWindowHandle
+        && Label == live.Label && AutomationId == live.AutomationId && ImeLanguageId == live.ImeLanguageId
+        && !live.CaretIsEstimated && FieldReads.IsUsableCaret(FieldReads.NormalizeCaret(live.CaretRect), live.FieldRect);
+
     /// <summary>The app's name as its publisher gives it, such as "Google Chrome", or empty when unknown.</summary>
     public string AppDisplayName { get; init; } = "";
 
@@ -90,6 +109,9 @@ public sealed record FocusedField
 
     /// <summary>Title of the window that holds the field.</summary>
     public string WindowTitle { get; init; } = "";
+
+    /// <summary>Opaque identity of the enclosing web document, if the provider exposes one.</summary>
+    public string? BrowserDocumentKey { get; init; }
 
     // What the host reports about the text just before the caret. Each value is null when the host
     // reports nothing or reports a mix, and the overlay then falls back to the caret height.

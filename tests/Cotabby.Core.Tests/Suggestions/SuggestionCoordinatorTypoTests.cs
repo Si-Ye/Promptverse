@@ -122,6 +122,18 @@ public sealed class SuggestionCoordinatorTypoTests : CoordinatorHarness
     }
 
     [Fact]
+    public async Task SilentConversationChange_ReturnsBothCorrectionKeys()
+    {
+        Type("hello teh ");
+        await Shown("the");
+        Focus.Replace(Focus.Current! with { HelpText = "other" });
+        Assert.True(Hook.Press(Keys.Tab()));
+        Hook.Hit(Keys.Tab());
+        await HoldEnded();
+        Assert.Equal("hello teh \t\t", Focus.Current!.Text);
+    }
+
+    [Fact]
     public async Task OfferedCorrection_IsNotAppliedInAnotherField()
     {
         Type("hello teh ");

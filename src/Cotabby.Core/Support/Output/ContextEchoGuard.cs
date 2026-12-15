@@ -53,6 +53,40 @@ public static class ContextEchoGuard
     /// <summary>Splits <paramref name="context"/> and <paramref name="precedingText"/> for <see cref="Trim(string, Prepared)"/>.</summary>
     public static Prepared Prepare(string context, string precedingText) => new(context, precedingText);
 
+    /// <summary>
+    /// A partial can end inside a copy, before the ordinary six-word guard has enough
+    /// evidence. Hold that suffix until it diverges. For finished instructions catch
+    /// recognizable fragments even when the length preset cuts them short.
+    /// </summary>
+    internal static string TrimPending(string text, Prepared context, bool instruction = false)
+    {
+        if (context.IsEmpty || text.Length == 0) return text;
+        var words = Words(text);
+        var source = context.ScreenWords;
+        for (int i = 0; i < words.Count; i++)
+        {
+            for (int j = 0; j < source.Count; j++)
+            {
+                int count = 0;
+                while (i + count < words.Count && j + count < source.Count)
+                {
+                    var word = words[i + count].Text;
+                    bool last = i + count == words.Count - 1;
+                    string expected = source[j + count];
+                    // Match LineKey's treatment of status counters even before a whole
+                    // line is available. A different page number cannot disprove a copy.
+                    bool counters = !instruction && char.IsDigit(word[0]) && char.IsDigit(expected[0])
+                        && word.All(char.IsDigit) && expected.All(char.IsDigit);
+                    if (expected != word && !counters && !(last && expected.StartsWith(word, StringComparison.Ordinal))) break;
+                    count++;
+                    if (instruction ? count >= 3 : last)
+                        return text[..words[i].Start].TrimEnd();
+                }
+            }
+        }
+        return text;
+    }
+
     /// <summary>The completion cut before the first copied part, or unchanged when nothing was copied.</summary>
     public static string Trim(string completion, string context, string precedingText) =>
         Trim(completion, Prepare(context, precedingText));

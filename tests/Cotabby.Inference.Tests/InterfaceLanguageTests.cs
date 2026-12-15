@@ -102,6 +102,14 @@ public sealed class InterfaceLanguageTests
                 var writing = Layout(settings, 744, 490);
                 var languageEditor = Assert.Single(Visuals(writing).OfType<LanguageEditor>());
                 Assert.Contains("写作语言", Texts(settings));
+                var writingRows = Assert.Single(Visuals(writing).OfType<PaneView>(), view => view.Pane.Title == "写作")
+                    .Pane.Cards.SelectMany(card => card.Rows).ToList();
+                Assert.Contains(writingRows, row => row.Subtitle.Contains("中文按完整汉字计，英文按词计"));
+                Assert.Contains(writingRows, row => row.Subtitle.Contains("各行共用同一个长度上限"));
+                Assert.Contains(writingRows, row => row.Subtitle.Contains("第一个中文词一起采纳"));
+                var lengthMenu = Assert.Single(tray.Menu.Items.OfType<MenuItem>(), item => Equals(item.Header, "补全长度"));
+                Assert.Equal(["2–4 字/词", "4–7 字/词", "7–12 字/词", "12–20 字/词", "自定义（5–15 字/词）"],
+                    lengthMenu.Items.OfType<MenuItem>().Select(item => item.Header as string));
                 var simplifiedChinese = Assert.Single(Visuals(languageEditor).OfType<TextBlock>(),
                     block => block.Text == "+ 简体中文 (Simplified Chinese)");
                 var chip = Assert.IsType<Grid>(simplifiedChinese.Parent);

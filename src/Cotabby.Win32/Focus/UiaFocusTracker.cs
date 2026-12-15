@@ -225,6 +225,49 @@ public sealed class UiaFocusTracker : IFocusTracker
 
     private static CacheRequest FocusCache => _focusCache ??= BuildFocusCache();
 
+    // Cache only the requested property list. Never reuse a document node or
+    // name across snapshots, including the reads immediately before sending keys.
+    [ThreadStatic] private static CacheRequest? _ancestorProperties;
+
+    private static CacheRequest AncestorProperties()
+    {
+        if (_ancestorProperties is not null) return _ancestorProperties;
+        var request = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full };
+        request.Add(AutomationElement.ProcessIdProperty);
+        request.Add(AutomationElement.ControlTypeProperty);
+        return _ancestorProperties = request;
+    }
+
+    // The page name can change before the native window title. Read metadata
+    // only, stopping at the nearest document, window or process boundary.
+    private static bool TryReadBrowserDocument(AutomationElement editor, int pid, out string? key)
+    {
+        key = null;
+        try
+        {
+            const int maxDepth = 14;
+            var node = editor;
+            var properties = AncestorProperties();
+            for (int depth = 0; depth < maxDepth; depth++)
+            {
+                node = TreeWalker.RawViewWalker.GetParent(node, properties);
+                if (node is null) return true;
+                var info = node.Cached;
+                if (info.ProcessId != pid || info.ControlType == ControlType.Window) return true;
+                if (info.ControlType != ControlType.Document) continue;
+                if (node.GetRuntimeId() is not { Length: > 0 } runtimeId) return false;
+                key = ScreenContextSource.BrowserDocumentKey(string.Join('.', runtimeId), node.Current.Name ?? "");
+                return true;
+            }
+            return true;
+        }
+        catch (Exception)
+        {
+            // A failed query cannot confirm an edit, even if the HWND title still matches.
+            return false;
+        }
+    }
+
     private static CacheRequest BuildFocusCache()
     {
         var request = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full };
@@ -391,8 +434,12 @@ public sealed class UiaFocusTracker : IFocusTracker
         bool editLike = ct == ControlType.Edit || ct == ControlType.ComboBox;
         bool singleLine = FieldShape.IsSingleLine(editLike, fieldRect, caretRect);
         var font = styleCaret is null ? default : ReadHostFont(fieldId, styleCaret, sample.Range);
+        string? documentKey = null;
+        if (!isSecure && !info.IsOffscreen && BrowserAppDetector.IsChromiumBrowser(names.Process)
+            && !TryReadBrowserDocument(element, pid, out documentKey)) return null;
 
-        return SmartComposePolicy.Apply(new FocusedField
+        var foreground = NativeMethods.GetForegroundWindow();
+        var field = new FocusedField
         {
             ProcessId = pid,
             ProcessName = names.Process,
@@ -412,7 +459,10 @@ public sealed class UiaFocusTracker : IFocusTracker
             HelpText = helpText,
             AutomationId = info.AutomationId ?? string.Empty,
             ClassName = info.ClassName ?? string.Empty,
-            WindowTitle = NativeMethods.WindowTitle(NativeMethods.GetForegroundWindow()),
+            WindowTitle = NativeMethods.WindowTitle(foreground),
+            NativeWindowHandle = info.NativeWindowHandle,
+            ForegroundWindowHandle = foreground.ToInt64(),
+            BrowserDocumentKey = documentKey,
             AppDisplayName = names.Display,
             ImeLanguageId = ImeState.ConvertingLanguage(),
             HostFontName = font.Name,
@@ -422,7 +472,85 @@ public sealed class UiaFocusTracker : IFocusTracker
             CaretLineRect = sample.LineRect,
             SampleText = sample.Text,
             SampleWidthPx = sample.WidthPx,
-        });
+        };
+        if (caret is not null && caretOffset == 0 && text.Length > 0)
+        {
+            field = FieldReads.WithoutEmptyWebHint(field, () => ConfirmsValue(element, cached, ""),
+                limit => ReadWebHintDocument(element, field, runtimeId, limit));
+            if (runtimeId is { Length: > 0 } && FieldReads.MayHaveComposerBreak(field) && ConfirmsValue(element, cached, text))
+                field = field with { SingleBreakValueConfirmed = true };
+        }
+        else if (caret is not null && caretOffset > 0 && caretOffset == text.Length - 1)
+            field = WithoutExtraWebBreak(element, field, runtimeId);
+        return SmartComposePolicy.Apply(field);
+    }
+
+    // Chromium can expose one extra LF after the caret on the last empty line.
+    // Never discard a real line break. The editor value must equal the entire
+    // prefix, including the line break the user typed.
+    internal static FocusedField WithoutExtraWebBreak(AutomationElement element, FocusedField field, int[]? runtimeId)
+    {
+        if (field.CaretOffset != field.Text.Length - 1 || !field.Text.EndsWith("\n\n", StringComparison.Ordinal)
+            || field.CaretOffset >= PrecedingTextReads.Kept - 1 || field.IsSingleLine || field.HasSelection
+            || field.IsSecure || field.IsOffscreen || field.HostIsPredicting || field.FieldId.Length == 0
+            || string.IsNullOrEmpty(field.BrowserDocumentKey) || !BrowserAppDetector.IsChromiumBrowser(field.ProcessName))
+            return field;
+
+        return ReadWebHintDocument(element, field, runtimeId, field.Text.Length + 1) == field.Text
+            ? field with { Text = field.PrecedingText } : field;
+    }
+
+    // Recheck the same provider and collapsed caret before inspecting a possible
+    // empty-editor hint or an extra end-of-document break. Read one past the
+    // expected length so a longer document cannot match by prefix.
+    private static string? ReadWebHintDocument(
+        AutomationElement element, FocusedField field, int[]? runtimeId, int limit)
+    {
+        if (runtimeId is not { Length: > 0 }) return null;
+        try
+        {
+            var fresh = element.GetUpdatedCache(FocusCache);
+            var info = fresh.Cached;
+            if (info.ProcessId != field.ProcessId || !runtimeId.AsSpan().SequenceEqual(fresh.GetRuntimeId())
+                || info.IsPassword || info.IsOffscreen || !info.IsEnabled || !fresh.Current.HasKeyboardFocus
+                || (info.Name ?? "") != field.Label || (info.HelpText ?? "") != field.HelpText
+                || !IsEditableField(fresh, info, cached: true)
+                || fresh.GetCachedPattern(TextPattern.Pattern) is not TextPattern pattern
+                || pattern.GetSelection() is not [var caret] || caret.GetText(1).Length != 0) return null;
+            var head = pattern.DocumentRange.Clone();
+            head.MoveEndpointByRange(TextPatternRangeEndpoint.End, caret, TextPatternRangeEndpoint.Start);
+            string prefix = field.PrecedingText;
+            if (head.GetText(prefix.Length + 1) != prefix) return null;
+            if (prefix.Length != 0 && (info.ControlType != ControlType.Edit
+                || (info.AutomationId ?? "") != field.AutomationId
+                || !TryReadBrowserDocument(fresh, field.ProcessId, out var documentKey)
+                || documentKey != field.BrowserDocumentKey || !ConfirmsValue(fresh, true, prefix)))
+                return null;
+            // In Chromium moving the clone can also shorten its source to one
+            // character. Obtain an independent document range after checking the head.
+            return pattern.DocumentRange.GetText(limit);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static bool ConfirmsValue(AutomationElement element, bool cached, string expected)
+    {
+        try
+        {
+            // Never request the value in the general cache: it also visits password fields.
+            // Suppress defaults so an unsupported property cannot masquerade as an empty value.
+            return TryGetPattern(element, ValuePattern.Pattern, cached, out var value) && value is ValuePattern
+                && element.GetCurrentPropertyValue(ValuePattern.ValueProperty, ignoreDefaultValue: true) is string actual
+                && actual == expected;
+        }
+        catch (Exception)
+        {
+            // A failed cross-process read proves nothing about the text.
+            return false;
+        }
     }
 
     /// <summary>
@@ -439,7 +567,7 @@ public sealed class UiaFocusTracker : IFocusTracker
         return FieldShape.HoldsSeveralLines(singleLine, text);
     }
 
-    private const int MaxCharsAfterCaret = 512;
+    internal const int MaxCharsAfterCaret = 512;
 
     /// <summary>
     /// Paragraphs a bounded read of a long document reaches back from the caret. Even short lines

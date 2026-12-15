@@ -3,6 +3,18 @@ namespace Cotabby.Inference.Tests;
 public class PartialStateReuseTests
 {
     [Theory]
+    [InlineData(37, 50, 37, 0)]
+    [InlineData(37, 54, 37, 0)]
+    [InlineData(46, 59, 37, 0)]
+    [InlineData(0, 54, 0, 46)]
+    [InlineData(24, 54, 37, 46)]
+    public void ContinuationPrefetchKeepsOnlyACompatibleCheckpoint(int start, int length, int saved, int expected)
+    {
+        Assert.Equal(expected, PartialStateReuse.CheckpointPosition(start, length, saved, isContinuationPrefetch: true));
+        Assert.Equal(length - PartialStateReuse.TailTokens, PartialStateReuse.CheckpointPosition(start, length, saved));
+    }
+
+    [Theory]
     // A cold prompt saves its checkpoint eight tokens before the end.
     [InlineData(0, 200, 192)]
     // A prompt that adds only a few tokens saves it where evaluation starts.

@@ -32,6 +32,14 @@ public class TokenHealingPlanTests
     }
 
     [Fact]
+    public void HanWithoutSpacesDoesNotReplayTheWholeClause()
+    {
+        var plan = Plan("今天下午", ["", "今", "天", "下", "午"]);
+        Assert.Equal([0, 1, 2, 3], plan.PromptTokens);
+        Assert.Equal(Utf8("午"), plan.ReplayBytes);
+    }
+
+    [Fact]
     public void TrailingSpaceDoesNotReconsiderThePreviousWord()
     {
         var plan = Plan("apple ", ["", "apple", " "]);

@@ -1,3 +1,4 @@
+using Cotabby.Core.Context;
 using Cotabby.Core.Focus;
 using Cotabby.Core.Input;
 using Cotabby.Core.Overlay;
@@ -11,12 +12,15 @@ public sealed partial class SuggestionCoordinator
     /// <param name="streamed">True for a partial that later partials and the final answer may grow.</param>
     private void Present(
         string requestId, FinalCompletion completion, FocusedField field, int latencyMs, long sequence,
-        CancellationToken ct, TypoCorrection? correction = null, bool streamed = false)
+        CancellationToken ct, TypoCorrection? correction = null, PartialStream? streamed = null, bool prefetch = true)
     {
         // The final answer of a streamed request takes over the suggestion its partials built.
-        if (!streamed && IsStreaming(requestId))
+        if (streamed is null && IsStreaming(requestId))
         {
-            ReplaceStream(completion, field);
+            if (ct.IsCancellationRequested || _keySequence != sequence || _streaming!.Revoked
+                || _focusIdentity.Length > 0 && FocusIdentity(field) != _focusIdentity)
+                EndStream(requestId, "the final answer is stale");
+            else ReplaceStream(completion, field, prefetch);
             return;
         }
         // A key handled after the work finished can no longer cancel it, so the sequence is checked too.
@@ -54,17 +58,26 @@ public sealed partial class SuggestionCoordinator
                 style is null ? "no safe caret position for inline text" : "no visible layout at the caret");
             return;
         }
+        if (streamed is not null && (!CompletionContentPolicy.HasWordContent(DrawnPrefix(text))
+            || !TryPublishPreview(streamed, completion.Predicted)))
+        {
+            _overlay.Hide();
+            return;
+        }
         _lastAcceptedTail = null;
 
         _session = session;
+        _sessionOffset = 0;
         _sessionField = field;
-        // A partial is remembered once it stops growing, when it is cleared.
-        if (correction is null && !streamed) _anchors.Record(FocusIdentity(field), preceding, completion.Predicted);
+        // An unconfirmed preview must not return from the anchor cache.
+        if (correction is null && streamed is null) _anchors.Record(FocusIdentity(field), preceding, completion.Predicted);
         _sessionAcceptedAny = false;
         _sessionPrefetched = false;
         _expectedPreceding = preceding;
-        _streamingRequestId = streamed ? requestId : null;
-        PublishOffer();
+        _streaming = streamed;
+        string? continuationOf = correction is null && _ownership is { } previous && MatchesContinuation(previous, field)
+            ? previous.RequestId : null;
+        PublishOffer(continuationOf);
         if (correction is null) Metrics.RecordShown(latencyMs);
         _logger.LogInformation("Suggestion shown req={ReqId} latency={Ms}ms chars={Chars} style={Style}",
             requestId, latencyMs, text.Length, style);
@@ -72,13 +85,16 @@ public sealed partial class SuggestionCoordinator
 
         _ = WatchSessionAsync(requestId);
         // A partial is still growing, so the words after it are not known yet.
-        if (!streamed) PrefetchContinuation(session, atOffer: true);
+        if (streamed is null && prefetch) PrefetchContinuation(session, atOffer: true);
 
-        // A queued press only counts while the key is still owned. Later it would accept unseen text.
-        bool acceptQueued = _queuedAccept && _ownership is { } owned && _clock.GetTimestamp() < owned.ExpiresAt;
-        _ownership = null;
-        _queuedAccept = false;
-        if (acceptQueued && correction is null) Accept(all: false, isRepeat: true);
+        // Consume the held key only in the first edit's target. A suggestion generated
+        // for a different draft can never inherit the user's follow-up Tab.
+        if (Interlocked.Exchange(ref _ownership, null) is { Hold: { } held } owned)
+        {
+            if (continuationOf == owned.RequestId && _clock.GetTimestamp() < owned.ExpiresAt && _offer is { } offer)
+                PostAccept(offer, all: false, isRepeat: true, held);
+            else ReturnContinuationKey(held);
+        }
     }
 
     /// <summary>
@@ -111,8 +127,13 @@ public sealed partial class SuggestionCoordinator
                         }
                         else if (current && !IsStillAtOffer(live))
                         {
-                            CancelSession("the caret left the suggestion");
-                            current = false;
+                            // A pending edit still owns its final read. Do not redraw
+                            // at a half-published caret or treat it as an accept target.
+                            if (!AwaitingInsertedCaret(live))
+                            {
+                                CancelSession("the caret left the suggestion");
+                                current = false;
+                            }
                         }
                         else if (current && live is not null)
                         {
@@ -136,6 +157,7 @@ public sealed partial class SuggestionCoordinator
                                     PublishOffer();
                                 }
                             }
+                            else _sessionField = live;
                         }
                         watching.SetResult(current);
                     }
@@ -170,14 +192,34 @@ public sealed partial class SuggestionCoordinator
             _clock.GetElapsedTime(active) < SessionWatchIdleAfter ? SessionWatchMs : SessionWatchIdleMs);
     }
 
+    // Chromium can publish exactly the just-inserted text while the caret is
+    // still at its old end. Only the background watch may defer that observation.
+    // Reanchoring after the edit and every subsequent accept still require the
+    // real offset and unchanged suffix.
+    private bool AwaitingInsertedCaret(FocusedField? live)
+    {
+        if (!_sessionAcceptedAny || _pendingInsertChars <= 0 || _sessionField is not { } before
+            || live is null || live.HasSelection || live.IsSecure || live.HostIsPredicting || live.IsOffscreen
+            || _clock.GetElapsedTime(Volatile.Read(ref _lastKeyAt)).TotalMilliseconds >= HostPublishCeilingMs)
+            return false;
+
+        return before.CaretOffset == before.Text.Length && live.CaretOffset == before.CaretOffset
+            && live.Text.Length == before.Text.Length + _pendingInsertChars && live.Text == _expectedPreceding
+            && live.Text.StartsWith(before.Text, StringComparison.Ordinal)
+            && BrowserAppDetector.IsChromiumBrowser(before.ProcessName) && before.FieldId.Length > 0
+            && !string.IsNullOrEmpty(before.BrowserDocumentKey) && before.IsSameField(live)
+            && SameWebInput(before, live) && FocusIdentity(before) == FocusIdentity(live)
+            && before.ForegroundWindowHandle == live.ForegroundWindowHandle
+            && before.NativeWindowHandle == live.NativeWindowHandle
+            && HasVisibleCaret(live) && IsAvailableIn(live) && StyleFor(live, null) is not null;
+    }
+
     private bool IsStillAtOffer(FocusedField? live) =>
-        live is not null && _sessionField is { } offeredIn && live.IsSameField(offeredIn)
-        && FocusIdentity(live) == FocusIdentity(offeredIn)
-        && !live.HasSelection
-        && SuggestionSessionReconciler.ComparisonNormalized(live.TrailingText)
-            == SuggestionSessionReconciler.ComparisonNormalized(offeredIn.TrailingText)
-        && SuggestionSessionReconciler.FollowsExpected(
-            _expectedPreceding, live.PrecedingText, PublishLagChars + _pendingInsertChars);
+        live is not null && _sessionField is { } offeredIn && TypingPrediction.IsSameCaretPlace(offeredIn, live)
+        && IsAvailableIn(live)
+        && (SuggestionSessionReconciler.IsPublished(_expectedPreceding, live.PrecedingText)
+            || (_pendingInsertChars > 0 || _clock.GetElapsedTime(Volatile.Read(ref _lastKeyAt)).TotalMilliseconds < HostPublishCeilingMs)
+                && SuggestionSessionReconciler.IsPublishing(offeredIn.PrecedingText, _expectedPreceding, live.PrecedingText));
 
     private static bool GeometryChanged(FocusedField before, FocusedField after) =>
         before.CaretRect != after.CaretRect || before.FieldRect != after.FieldRect
@@ -191,19 +233,24 @@ public sealed partial class SuggestionCoordinator
     private OverlayStyle? StyleFor(FocusedField field, TypoCorrection? correction) =>
         OverlayStylePolicy.StyleFor(_settings.DisplayMode, field, correction is not null);
 
-    private void PublishOffer()
+    private string DrawnPrefix(string visible) =>
+        _overlay.VisiblePrefixLength is { } length ? visible[..Math.Clamp(length, 0, visible.Length)] : visible;
+
+    private void PublishOffer(string? continuationOf = null)
     {
         var settings = _settings;
         var process = _sessionField?.ProcessName;
         _offer = new Offer(
+            _session!.RequestId,
             AcceptWordKeyFor(process),
-            ShortcutResolver.AcceptAll(process, settings.ShortcutOverrides, settings.AcceptAll));
+            ShortcutResolver.AcceptAll(process, settings.ShortcutOverrides, settings.AcceptAll),
+            _sessionOffset, DrawnPrefix(_session.VisibleText), continuationOf);
     }
 
     private void ClearSession()
     {
         _session = null;
-        _streamingRequestId = null;
+        _streaming = null;
         _sessionField = null;
         _offer = null;
         _overlay.Hide();
@@ -213,14 +260,15 @@ public sealed partial class SuggestionCoordinator
     /// Keep the suggestion so Backspace or retyping can bring it back, as upstream does with every
     /// suggestion it invalidates. A dismissed one is not kept.
     /// </param>
-    private void CancelSession(string reason, bool remember = true)
+    private void CancelSession(string reason, bool remember = true, bool keepOwnership = false)
     {
+        ForgetPendingInput();
         if (_session is not null) _logger.LogInformation("Suggestion cleared ({Reason}).", reason);
-        if (remember && _session is { Correction: null } dying && _sessionField is { } offeredIn)
+        if (remember && _streaming is null && _session is { Correction: null } dying && _sessionField is { } offeredIn)
         {
             _anchors.Record(FocusIdentity(offeredIn), _expectedPreceding, dying.PredictedText);
         }
-        ResetAcceptKeyState();
+        ResetAcceptKeyState(keepOwnership);
         ClearSession();
         _prediction = null;
         _work.Cancel();
@@ -228,10 +276,9 @@ public sealed partial class SuggestionCoordinator
         CancelPrefetch();
     }
 
-    private void ResetAcceptKeyState()
+    private void ResetAcceptKeyState(bool keepOwnership = false)
     {
         _doubleTap.Reset();
-        _ownership = null;
-        _queuedAccept = false;
+        if (!keepOwnership) ReleaseOwnership();
     }
 }

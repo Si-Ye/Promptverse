@@ -7,12 +7,10 @@ namespace Cotabby.Inference;
 /// <summary>
 /// LLamaSharp-backed <see cref="ISuggestionEngine"/>. It renders a base-model conditioning prompt
 /// (preface plus the exact caret prefix), runs one constrained decode on the persistent runtime
-/// core, normalizes the result once and surfaces it as a single final chunk.
+/// core and normalizes both previews and the final answer.
 /// </summary>
 /// <remarks>
-/// The whole normalized suggestion is presented at once, because prompt echo, chat leaks and
-/// trailing duplicates are only detectable on the full string. Partial results only let the
-/// coordinator keep a request alive while the user types the words it is producing.
+/// Partial results can be retracted. The final answer must confirm any preview still visible.
 /// </remarks>
 public sealed class LlamaSuggestionEngine : ISuggestionEngine
 {
@@ -99,15 +97,13 @@ public sealed class LlamaSuggestionEngine : ISuggestionEngine
         if (prompt.Length == 0) return string.Empty;
         // Every partial and the final text are normalized against the same request.
         var normalizer = new CompletionNormalizer(prompt, request);
-        if (onPartial is not null)
+        if (onPartial is not null || request.WordRange is not null)
         {
+            bool pastLimit = false;
             options = options with
             {
-                OnPartial = raw =>
-                {
-                    string text = normalizer.Normalize(raw).Text;
-                    if (text.Length > 0) onPartial(text);
-                },
+                OnPartial = normalizer.Reporter(onPartial, () => pastLimit = true),
+                ReachedWordLimit = () => pastLimit,
             };
         }
 
@@ -162,6 +158,7 @@ public sealed class LlamaSuggestionEngine : ISuggestionEngine
     {
         MaxTokens = request.MaxTokens,
         SingleLine = request.SingleLine,
+        IsContinuationPrefetch = request.IsContinuationPrefetch,
         SentenceStopMinimumWords = request.WordRange?.LowWords ?? 0,
     };
 }

@@ -42,6 +42,62 @@ public sealed class SwitchableFocusTrackerTests
     }
 
     [Fact]
+    public async Task ASlowStopReportsFocusLossBeforeUnsubscribingAndDoesNotReplayItAfterResume()
+    {
+        using var stopping = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _tracker.Start();
+        _events.Clear();
+        _inner.WhenStopping = () =>
+        {
+            _inner.RaiseFocus(); // An old focus callback must not revive the field.
+            stopping.Set();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+        };
+        var off = Task.Run(() => _tracker.SetEnabled(false));
+        try
+        {
+            Assert.True(stopping.Wait(TimeSpan.FromSeconds(5)));
+            Assert.Null(Assert.Single(_events));
+        }
+        finally
+        {
+            release.Set();
+            await off;
+            _inner.WhenStopping = null;
+        }
+
+        _tracker.SetEnabled(true);
+        Assert.Equal([null, _inner.Field], _events);
+        Assert.True(_inner.Running);
+    }
+
+    [Fact]
+    public void AListenerFailureCannotLeaveTheTrackerRunning()
+    {
+        _tracker.Start();
+        _tracker.FocusChanged += (_, f) =>
+        {
+            if (f is null) throw new InvalidOperationException("Unresponsive consumer");
+        };
+
+        Assert.Throws<InvalidOperationException>(() => _tracker.SetEnabled(false));
+        Assert.False(_inner.Running);
+    }
+
+    [Fact]
+    public void TheStoppedSubscriptionCannotReportAFieldWhilePaused()
+    {
+        _tracker.Start();
+        _tracker.SetEnabled(false);
+        _events.Clear();
+        _inner.RaiseFocus();
+        Assert.Empty(_events);
+        _tracker.SetEnabled(true);
+        Assert.Same(_inner.Field, Assert.Single(_events));
+    }
+
+    [Fact]
     public void StartWhileSwitchedOff_DoesNotTrack()
     {
         _tracker.SetEnabled(false);
@@ -203,7 +259,13 @@ public sealed class SwitchableFocusTrackerTests
             FocusChanged?.Invoke(this, Field);
         }
 
-        public void Stop() => Running = false;
+        public Action? WhenStopping { get; set; }
+
+        public void Stop()
+        {
+            Running = false;
+            WhenStopping?.Invoke();
+        }
 
         public void Dispose() => Stop();
     }

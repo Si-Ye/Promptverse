@@ -53,10 +53,16 @@ public sealed class SuggestionCoordinatorHistoryTests : CoordinatorHarness
         {
             BlockedApps = new HashSet<string>(["notepad"], StringComparer.OrdinalIgnoreCase),
         };
-        Type("Hello there");
+        // A denied read closes this app to further reads for two seconds.
+        // Make the first key publish the complete synthetic sample.
+        Focus.Focus(Fields.Text("Hello ther"));
+        await KeysHandled();
+        Type("e");
 
-        await Eventually(() => _history.Observed.Any(o => o.Field?.PrecedingText == "Hello there"), "the text is observed");
+        await Eventually(() => _history.Observed.Any(o => o.Field?.PrecedingText == "Hello there" && !o.Allowed),
+            "the complete sample was explicitly denied");
         Assert.DoesNotContain(_history.Observed, o => o.Field?.PrecedingText == "Hello there" && o.Allowed);
+        Assert.Empty(Engine.Requests);
     }
 
     [Fact]

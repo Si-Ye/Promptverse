@@ -81,6 +81,28 @@ public static class SuggestionSessionReconciler
         return at >= 0 && expected.Length - (at + comparedTail) <= allowedLag;
     }
 
+    // Compare the whole published window, including changes far from the caret. Only a
+    // full UIA window can have lost text at the left as new characters arrived on the right.
+    public static bool IsPublished(string expected, string live)
+    {
+        const int limit = SuggestionRequestFactory.MaxPrefixChars;
+        if (expected.Length > limit && live.Length >= limit - 1 && live.Length <= limit)
+        {
+            expected = Focus.FieldReads.WithoutBrokenStart(expected[^limit..]);
+        }
+        return ComparisonNormalized(expected) == ComparisonNormalized(live);
+    }
+
+    // This only permits waiting, never editing. No character already seen may disappear.
+    internal static bool IsPublishing(string confirmed, string expected, string live)
+    {
+        string prefix = ComparisonNormalized(confirmed);
+        string wanted = ComparisonNormalized(expected);
+        string actual = ComparisonNormalized(live);
+        return wanted.Length > prefix.Length && actual.StartsWith(prefix, StringComparison.Ordinal)
+            && wanted.StartsWith(actual, StringComparison.Ordinal);
+    }
+
     private static bool SameKey(char shown, char typed) =>
         shown == typed || (shown is ' ' or NoBreakSpace && typed is ' ' or NoBreakSpace);
 }

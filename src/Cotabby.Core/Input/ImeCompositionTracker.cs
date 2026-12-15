@@ -59,7 +59,9 @@ public sealed class ImeCompositionTracker
     /// Follows one key. Returns true when the key ended a composition, which commits text the app
     /// may want a suggestion for, unless it was Escape, which throws the composition away.
     /// </summary>
-    public bool Key(KeyboardEvent ev)
+    public bool Key(KeyboardEvent ev) => Key(ev, observedPinyinSeparator: false);
+
+    internal bool Key(KeyboardEvent ev, bool observedPinyinSeparator)
     {
         if (!ev.IsKeyDown || LanguageId == 0) return false;
         bool was = IsComposing;
@@ -80,7 +82,7 @@ public sealed class ImeCompositionTracker
                 if (--_composedKeys <= 0) EndComposition();
                 return false;
             case KeyKind.Character when !ev.HasNonShiftModifier:
-                if (was && CommitsComposition(ev.Character))
+                if (was && !observedPinyinSeparator && CommitsComposition(ev.Character))
                 {
                     EndComposition();
                     return true;

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Cotabby.Core.Focus;
 using Cotabby.Core.Spelling;
 using Cotabby.Core.Support;
+using Cotabby.Core.Support.Output;
 using Microsoft.Extensions.Logging;
 
 namespace Cotabby.Core.Suggestions;
@@ -17,14 +18,20 @@ public sealed partial class SuggestionCoordinator
     });
 
     /// <param name="requiresTextChange">Wait until the text differs from the baseline, as after a correction.</param>
-    private void SchedulePrediction(char? typed, bool requiresTextChange = false, bool chineseImeCommit = false)
+    private void SchedulePrediction(char? typed, bool requiresTextChange = false, bool chineseImeCommit = false,
+        PendingInput? retry = null, PinyinSelection? pinyin = null)
     {
+        if (!chineseImeCommit && WaitingForIme) return;
         CancelPrewarm();
+        _pendingInput = null;
         _prediction = null;
         var work = new PredictionWork(
             NewRequestId("req_"), _settings,
             new PublishWait(_publishBaseline, _expectedDelta, typed, requiresTextChange, _publishAwaitsChange),
-            _keySequence, _clock.GetTimestamp(), chineseImeCommit);
+            _keySequence, _clock.GetTimestamp(), chineseImeCommit)
+        {
+            Epoch = _loadEpoch, Retry = retry, Continuation = _ownership, Pinyin = pinyin,
+        };
         // The debounce runs alongside the wait for the host to show the key, not after it.
         LogFailure(_work.Submit(ct => PredictAsync(work, ct), TimeSpan.Zero), "Request " + work.RequestId);
     }
@@ -33,7 +40,13 @@ public sealed partial class SuggestionCoordinator
     /// <param name="Sequence">The key count at that moment.</param>
     /// <param name="SubmittedAt">When it was scheduled, as a timestamp of the coordinator's clock.</param>
     private sealed record PredictionWork(
-        string RequestId, SuggestionSettings Settings, PublishWait Wait, long Sequence, long SubmittedAt, bool ChineseImeCommit);
+        string RequestId, SuggestionSettings Settings, PublishWait Wait, long Sequence, long SubmittedAt, bool ChineseImeCommit)
+    {
+        public long Epoch { get; init; }
+        public PendingInput? Retry { get; init; }
+        public AcceptKeyOwnership? Continuation { get; init; }
+        public PinyinSelection? Pinyin { get; set; }
+    }
 
     private async Task PredictAsync(PredictionWork work, CancellationToken ct)
     {
@@ -56,8 +69,31 @@ public sealed partial class SuggestionCoordinator
             {
                 // An endpoint is billed per request, so it gets no lookahead.
                 if (settings.PredictAheadWhileTyping && !settings.UsesEndpoint) prediction = StartTypingPrediction(field, sequence, ct);
-                if (settings.StreamWhileGenerating) stream = new PartialStream(requestId, field, settings, sequence, stopwatch, ct);
-                text = await GenerateForAsync(requestId, settings, field, prediction, stream, ct).ConfigureAwait(false);
+                if (settings.StreamWhileGenerating)
+                    stream = new PartialStream(requestId, field, settings, sequence, stopwatch, ct)
+                    {
+                        BeforeCommit = work.ChineseImeCommit ? work.Wait.Baseline : null,
+                    };
+                bool waitingForModel = !_engine.IsModelReady;
+                text = await GenerateForAsync(work, field, prediction, stream, ct).ConfigureAwait(false);
+                if (waitingForModel && text.Length == 0) DeferUntilModelReady(work, field, ct);
+                if (stream is not null)
+                {
+                    // Once the answer is known, even a delayed UI callback must not accept a
+                    // contradicted tail. A key that already froze the stream owns its preview.
+                    lock (stream.Gate)
+                    {
+                        stream.Finished = true;
+                        if (!ct.IsCancellationRequested && (stream.Revoked || !ConfirmsPreview(stream.Rendered, text)))
+                        {
+                            stream.Revoked = true;
+                            return;
+                        }
+                        // A UI callback can already be inside layout. It may publish
+                        // only the part also confirmed by this final answer.
+                        stream.Latest = text;
+                    }
+                }
                 // A cancelled request says nothing about how fast the engine is.
                 if (!ct.IsCancellationRequested) UpdateDebounce(settings, (int)stopwatch.ElapsedMilliseconds);
             }
@@ -74,9 +110,17 @@ public sealed partial class SuggestionCoordinator
         }
         finally
         {
+            // Present, if posted, runs first. If no usable answer claimed the key,
+            // release it immediately instead of waiting out the ownership window.
+            if (work.Continuation is { } owner && !ct.IsCancellationRequested)
+                Post(() => ReleaseOwnership(owner.RequestId));
             if (stream is not null)
             {
-                stream.Finished = true;
+                lock (stream.Gate)
+                {
+                    stream.Finished = true;
+                    if (!presented && !ct.IsCancellationRequested) stream.Revoked = true;
+                }
                 // A streamed suggestion the final answer did not confirm goes away with it.
                 if (!presented) Post(() => EndStream(requestId, "the final answer was dropped"));
             }
@@ -104,17 +148,23 @@ public sealed partial class SuggestionCoordinator
     private async Task<FocusedField?> ReadyFieldAsync(PredictionWork work, CancellationToken ct)
     {
         var (requestId, settings, wait, sequence, submittedAt, _) = work;
-        var (field, gaveUp) = await WaitForHostPublishAsync(wait, work.ChineseImeCommit, ct).ConfigureAwait(false);
-        if (work.ChineseImeCommit)
+        FocusedField? field;
+        bool gaveUp;
+        try
         {
-            if (gaveUp || field is null)
+            (field, gaveUp) = work.Retry is not null
+                ? (null, false)
+                : await WaitForHostPublishAsync(wait, work.ChineseImeCommit, ct).ConfigureAwait(false);
+            if (work.ChineseImeCommit)
             {
-                LogImeCaret(work, wait.Baseline, "NotChecked", "CommitNotObserved", 0);
+                if (gaveUp) LogImeCaret(work, wait.Baseline, "NotChecked", "CommitNotObserved", 0);
+                else field = await ReadCommittedCaretAsync(work, field, ct).ConfigureAwait(false);
             }
-            else
-            {
-                field = await ReadCommittedCaretAsync(work, field, ct).ConfigureAwait(false);
-            }
+        }
+        finally
+        {
+            // Preedit evidence is never needed for context collection or generation.
+            work.Pinyin = null;
         }
         long readAt = _clock.GetTimestamp();
         if (gaveUp)
@@ -134,6 +184,13 @@ public sealed partial class SuggestionCoordinator
         // the meantime cancels this work, so a fast typist still starts no generation per key.
         var quiet = _work.Debounce - _clock.GetElapsedTime(submittedAt);
         if (quiet > TimeSpan.Zero) await Task.Delay(quiet, _clock, ct).ConfigureAwait(false);
+        if (work.Retry is { } pending)
+        {
+            field = ReadPendingInput(pending);
+            readAt = _clock.GetTimestamp();
+            ct.ThrowIfCancellationRequested();
+        }
+        if (work.Continuation is { } owner && (field is null || !MatchesContinuation(owner, field))) return null;
         RecordHistory(field);
         if (field is null)
         {
@@ -142,8 +199,12 @@ public sealed partial class SuggestionCoordinator
         }
         Post(() =>
         {
-            if (_keySequence == sequence) SetPublishBaseline(field);
-            _ime.Observe(field.ImeLanguageId);
+            if (_keySequence == sequence)
+            {
+                SetPublishBaseline(field);
+                if (work.ChineseImeCommit && !ct.IsCancellationRequested) _unconfirmedAt = -1;
+            }
+            ObserveIme(field.ImeLanguageId);
             AdoptIdentity(field, readAt);
             _closedField = ReferenceEquals(settings, _settings) && IsClosedWhateverIsTyped(field, settings)
                 ? new ClosedField(FocusIdentity(field), readAt)
@@ -187,6 +248,7 @@ public sealed partial class SuggestionCoordinator
         }
         if (!_engine.IsReady)
         {
+            DeferUntilModelReady(work, field, ct);
             _logger.LogDebug("Request {ReqId} skipped: the engine is not ready.", requestId);
             return null;
         }
@@ -225,9 +287,10 @@ public sealed partial class SuggestionCoordinator
 
     /// <summary>Generates for the field, handing each partial to the lookahead and the stream when there are any.</summary>
     private Task<string> GenerateForAsync(
-        string requestId, SuggestionSettings settings, FocusedField field, TypingPrediction? predicting,
+        PredictionWork work, FocusedField field, TypingPrediction? predicting,
         PartialStream? streaming, CancellationToken ct)
     {
+        var (requestId, settings, _, _, _, _) = work;
         Action<string>? onPartial = predicting is null && streaming is null ? null : partial =>
         {
             if (predicting is not null && !predicting.Receive(partial, final: false))
@@ -237,6 +300,11 @@ public sealed partial class SuggestionCoordinator
             if (streaming is not null) QueuePartial(streaming, partial);
         };
         var request = BuildRequest(field, requestId, settings);
+        // Notepad waits for the accepted text to publish before requesting a
+        // continuation. It still runs ahead of the user's next input. Preserve
+        // the same compatible checkpoint as an earlier local prefetch would.
+        if (work.Continuation is not null && field.IsNotepadDocument && !settings.UsesEndpoint)
+            request = request with { IsContinuationPrefetch = true };
         _logger.LogDebug(
             "Request {ReqId} context: screen={Screen} clipboard={Clipboard} history={History} surface={Surface}",
             requestId, request.ScreenContext.Length, request.ClipboardContext.Length,
@@ -259,6 +327,7 @@ public sealed partial class SuggestionCoordinator
             return false;
         }
         if (text.Length == 0 && CaretWordContext.UnfinishedWord(field.PrecedingText) is null) return false;
+        if (text.Length > 0 && !CompletionContentPolicy.HasWordContent(text)) return false;
 
         if (await AwaitDeliveryAsync(requestId, field, prediction, sequence, ct).ConfigureAwait(false) is not { } delivery)
         {
@@ -299,7 +368,7 @@ public sealed partial class SuggestionCoordinator
 
         Post(() =>
         {
-            Present(requestId, visible, live, latencyMs, shownAt, ct);
+            Present(requestId, visible, live, latencyMs, shownAt, ct, prefetch: work.Retry is null);
             // A key kept after the field was read changed the text this answer was checked against.
             if (_keySequence != shownAt && _session is null && !ct.IsCancellationRequested) SchedulePrediction(typed: null);
         });
@@ -397,7 +466,7 @@ public sealed partial class SuggestionCoordinator
         SuggestionRequestFactory.Build(
             field, requestId, settings, settings.ClipboardContext ? _clipboard?.For(field) : null,
             History?.HistoryExamples(field, settings.UsesEndpoint),
-            settings.ScreenContext ? _screen?.For(field) : null);
+            settings.ScreenContext ? _screen?.For(field) : null) with { LocalOnly = !settings.UsesEndpoint };
 
     /// <summary>Paces the next request by how long the engine just took.</summary>
     private void UpdateDebounce(SuggestionSettings settings, int? lastLatencyMs) =>
@@ -429,7 +498,7 @@ public sealed partial class SuggestionCoordinator
                 ct.ThrowIfCancellationRequested();
                 await ApplyCorrectionAsync(
                     new TypoCorrection(decision.Word!, decision.CorrectedWord!), requiresTrailingSpace: true,
-                    keySequence: sequence).ConfigureAwait(false);
+                    field, requestId, keySequence: sequence).ConfigureAwait(false);
                 return true;
 
             case TypoGateAction.OfferCorrection:
@@ -457,7 +526,8 @@ public sealed partial class SuggestionCoordinator
             // A commit can publish its text before the logical offset moves. In that case the
             // preceding text still looks unchanged, but there is already new text to anchor.
             bool published = chineseImeCommit && wait.Baseline is { } composingIn
-                ? SuggestionSessionReconciler.ComparisonNormalized(field.Text)
+                ? InvalidCommitTarget(composingIn, field) is not null
+                    || SuggestionSessionReconciler.ComparisonNormalized(field.Text)
                     != SuggestionSessionReconciler.ComparisonNormalized(composingIn.Text)
                 : HasPublished(field, wait, waited);
             if (published) return (field, false);
@@ -564,11 +634,16 @@ public sealed partial class SuggestionCoordinator
         using var watchdog = new CancellationTokenSource(GenerationWatchdog, _clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, watchdog.Token);
         string latestPartial = "";
-        Action<string>? receivePartial = keepLocalPartialOnTimeout ? partial =>
+        // Apply the same precaution to engines supplying their own normalized callbacks
+        // and to the watchdog fallback. Never carry suspect text into an early accept.
+        var context = ContextEchoGuard.Prepare(string.Join('\n',
+            new[] { request.LanguageInstruction, request.ScreenContext, request.Suffix }.Concat(request.SurfaceLines)), "");
+        Action<string>? receivePartial = keepLocalPartialOnTimeout || onPartial is not null ? partial =>
         {
-            Volatile.Write(ref latestPartial, partial);
-            onPartial?.Invoke(partial);
-        } : onPartial;
+            string safe = ContextEchoGuard.TrimPending(partial, context);
+            Volatile.Write(ref latestPartial, safe);
+            onPartial?.Invoke(safe);
+        } : null;
 
         string generated;
         try

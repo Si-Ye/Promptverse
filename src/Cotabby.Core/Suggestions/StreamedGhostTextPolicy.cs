@@ -5,9 +5,8 @@ namespace Cotabby.Core.Suggestions;
 
 /// <summary>
 /// Decides which streamed text can show now. A streamed render must strictly extend what is
-/// already on screen: partials can arrive out of order, and the cleanup run on each one does not
-/// promise that a longer raw text cleans up to a longer suggestion. Dropping a non-extension
-/// costs nothing, since the next partial or the final answer replaces it.
+/// already on screen. The coordinator withdraws a suggestion when a later normalized
+/// result no longer confirms its content.
 /// </summary>
 public static class StreamedGhostTextPolicy
 {
@@ -45,6 +44,12 @@ public static class StreamedGhostTextPolicy
             }
             break;
         }
+        // A run of Han has no word spaces. After four complete elements a short
+        // prefix can be read. Keep the last element buffered, since a variation
+        // selector can still follow it. Grow in groups instead of flashing each token.
+        int run = end;
+        while (run > completed && ScalarSets.IsHan(graphemes[run - 1].Scalar)) run--;
+        if (end - run >= 4 && end - visible >= 3) completed = end - 1;
         return graphemes.Prefix(Math.Max(visible, completed));
     }
 

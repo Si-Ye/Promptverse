@@ -110,8 +110,13 @@ internal sealed class FakeHook : IKeyboardHook, IKeyInjector
         _hold.Dispose();
     }
 
-    public IKeyHold BeginHold() =>
-        _hold.Begin(Environment.CurrentManagedThreadId == _threadId ? _raising : null);
+    public Action? BeforeBeginHold { get; set; }
+
+    public IKeyHold BeginHold()
+    {
+        BeforeBeginHold?.Invoke();
+        return _hold.Begin(Environment.CurrentManagedThreadId == _threadId ? _raising : null);
+    }
 
     int IKeyInjector.Replay(ReadOnlySpan<RawKey> keys) => Inject(keys, Source.Replay);
 
@@ -238,11 +243,12 @@ internal sealed class FakeFocus : IFocusTracker, ITextInserter
     public Exception? HostTextReadFailure { get; set; }
 
     public Func<FocusedField?, FocusedField?>? ReadLayout { get; set; }
+    public Func<FocusedField?, FocusedField?>? ReadSnapshot { get; set; }
 
     public FocusedField? Refresh(bool readHostText = false)
     {
         Interlocked.Increment(ref _refreshes);
-        if (!readHostText) return Current;
+        if (!readHostText) return ReadSnapshot is { } snapshot ? snapshot(Current) : Current;
         if (HostTextReadFailure is { } failure) throw failure;
         Interlocked.Increment(ref _hostTextReads);
         if (ReadLayout is { } read) return read(Current);
@@ -300,6 +306,23 @@ internal sealed class FakeFocus : IFocusTracker, ITextInserter
 
     /// <summary>How many of the next insertions are rejected, as when the foreground window changed.</summary>
     public int FailingInserts { get; set; }
+
+    /// <summary>A target change during inserter setup, after the coordinator's check.</summary>
+    public Action? BeforeEdit { get; set; }
+
+    public async Task<SuggestionEdit> ApplySuggestionAsync(
+        FocusedField target, int deleteCount, string text, Func<FocusedField, bool> stillCurrent)
+    {
+        if (BeforeEdit is not null)
+        {
+            BeforeEdit();
+            if (Current is not { } field || !stillCurrent(field)) return SuggestionEdit.Stale;
+        }
+        bool sent = deleteCount == 0
+            ? await InsertAsync(target, text, CancellationToken.None)
+            : await ReplaceAsync(target, deleteCount, text, CancellationToken.None);
+        return sent ? SuggestionEdit.Applied : SuggestionEdit.Failed;
+    }
 
     public async Task<bool> InsertAsync(FocusedField target, string text, CancellationToken ct)
     {
@@ -476,6 +499,7 @@ internal sealed class RecordingOverlay : IOverlayPresenter
 
     public bool RefusePresentation { get; set; }
     public double? SingleRowWidth { get; set; }
+    public Func<string, int>? MeasurePrefix { get; set; }
     public int? VisiblePrefixLength { get; private set; }
 
     public bool Show(string text, ScreenRect anchor, OverlayStyle style = OverlayStyle.Inline, FocusedField? field = null)
@@ -493,6 +517,7 @@ internal sealed class RecordingOverlay : IOverlayPresenter
             var layout = GhostRowLayout.Make(new(text, width, null), s => System.Globalization.StringInfo.ParseCombiningCharacters(s).Length * 10);
             VisiblePrefixLength = layout is null ? 0 : layout.Rows[0].Length;
         }
+        if (MeasurePrefix is not null) VisiblePrefixLength = MeasurePrefix(text);
         lock (_gate) _text = RefusePresentation ? "" : text;
         return !RefusePresentation;
     }

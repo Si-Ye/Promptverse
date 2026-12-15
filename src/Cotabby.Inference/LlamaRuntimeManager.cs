@@ -151,6 +151,10 @@ public sealed class LlamaRuntimeManager : IAsyncDisposable
         var weights = await LLamaWeights.LoadFromFileAsync(parameters, ct).ConfigureAwait(false);
         try
         {
+            // On many-core CPUs the memory-bound decode spends more time synchronizing
+            // logical processors than it saves. Leave offloaded contexts unchanged.
+            if (parameters.Threads > 12 && (parameters.GpuLayerCount == 0 || !NativeApi.llama_supports_gpu_offload()))
+                parameters = parameters with { Threads = 12, BatchThreads = 12 };
             // The context is created once per loaded model. Creating one costs seconds on Vulkan
             // because of pipeline compilation.
             return (weights, weights.CreateContext(parameters, _loggerFactory.CreateLogger<LLamaContext>()));

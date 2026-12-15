@@ -336,6 +336,23 @@ internal static partial class NativeMethods
     public const uint SMTO_ABORTIFHUNG = 0x0002;
     public const int GWL_STYLE = -16;
     public const int ES_MULTILINE = 0x0004;
+    public const int ES_PASSWORD = 0x0020;
+    public const int ES_READONLY = 0x0800;
+
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+    public static unsafe partial int GetClassName(IntPtr hWnd, char* buffer, int capacity);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowVisible(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowEnabled(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowUnicode(IntPtr hWnd);
 
     [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
     public static partial IntPtr SendMessageTimeout(

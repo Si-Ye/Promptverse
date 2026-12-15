@@ -29,9 +29,8 @@ public static class GhostCardPlacement
         return rightToLeft ? caret.X + leadingInset - cardWidth : caret.X - leadingInset;
     }
 
-    /// <summary>The card shows the suggestion on one line, its runs of whitespace collapsed to single spaces.</summary>
-    public static string CardText(string suggestion) =>
-        string.Join(' ', suggestion.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    /// <summary>The card draws the original prefix, including indentation and hard breaks.</summary>
+    public static string CardText(string suggestion) => suggestion.TrimEnd();
 
     /// <summary>The card's top edge: just under the caret's line, or under the field when the caret marks none.</summary>
     public static double Top(ScreenRect caret, ScreenRect field, double gap) =>

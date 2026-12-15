@@ -34,6 +34,18 @@ public sealed class GhostCardMeasurementTests
                     Assert.Null(GhostCardPlacement.Confined(new(1200, 700, card.DesiredSize.Width * scale,
                         card.DesiredSize.Height * scale), new ScreenRect(0, 0, 1280, 720), 680));
                 }
+                foreach (var lineBreak in new[] { "\r", "\n", "\r\n" })
+                {
+                    string prefix = "春风  吹过" + lineBreak + "  明天见";
+                    var label = new TextBlock { Text = "春风  吹过", FontSize = fontSize };
+                    var size = new Size(double.PositiveInfinity, double.PositiveInfinity);
+                    label.Measure(size);
+                    double height = label.DesiredSize.Height;
+                    label.Text = GhostCardPlacement.CardText(prefix + lineBreak + "  ");
+                    label.Measure(size);
+                    Assert.Equal(prefix, label.Text);
+                    Assert.True(label.DesiredSize.Height * scale > height * scale * 1.5);
+                }
             }
             catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
         });

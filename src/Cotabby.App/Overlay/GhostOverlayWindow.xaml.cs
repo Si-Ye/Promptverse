@@ -399,7 +399,8 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     private bool RenderCard(string text, ScreenRect area)
     {
         double scale = _anchorScale;
-        SetRows([GhostCardPlacement.CardText(text)]);
+        string cardText = GhostCardPlacement.CardText(text);
+        SetRows([cardText]);
         TabKeycap.Visibility = TabKeycapLabel.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateLayout();
 
@@ -411,7 +412,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
             GhostCardPlacement.Left(_anchor, fieldRect, width, inset, _rightToLeft),
             GhostCardPlacement.Top(_anchor, fieldRect, CardGapPx),
             width, height, area);
-        if (placed) VisiblePrefixLength = text.Length;
+        if (placed) VisiblePrefixLength = cardText.Length;
         return placed;
     }
 

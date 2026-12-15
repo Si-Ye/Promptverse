@@ -552,7 +552,16 @@ public sealed class AppHost : IAsyncDisposable
 
     private async Task<bool> LoadAsync(CotabbyModel model)
     {
-        await Runtime.LoadAsync(model, ModelDownloader.LocalPath(model), CancellationToken.None).ConfigureAwait(false);
+        bool loaded = false;
+        try
+        {
+            await Runtime.LoadAsync(model, ModelDownloader.LocalPath(model), CancellationToken.None).ConfigureAwait(false);
+            loaded = Runtime.IsReady;
+        }
+        finally
+        {
+            Coordinator.LocalModelLoadCompleted(loaded);
+        }
         // The tray and any open window show which model is loaded. A status such as "No model yet",
         // set before a download from Settings or the first-run window, is stale once one is.
         _ui.Post(_ =>

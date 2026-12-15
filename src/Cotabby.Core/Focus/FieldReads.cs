@@ -1,3 +1,5 @@
+using Cotabby.Core.Context;
+
 namespace Cotabby.Core.Focus;
 
 /// <summary>
@@ -6,6 +8,51 @@ namespace Cotabby.Core.Focus;
 /// </summary>
 public static class FieldReads
 {
+    /// <summary>
+    /// Chromium can expose an empty editor's accessible name or an embedded object
+    /// character as the entire text after the caret. Both can also be real content,
+    /// so an independent, explicitly empty value is required.
+    /// </summary>
+    public static FocusedField WithoutEmptyWebHint(FocusedField field, Func<bool> confirmsEmpty) =>
+        WithoutEmptyWebHint(field, confirmsEmpty, null);
+
+    public static FocusedField WithoutEmptyWebHint(FocusedField field, Func<bool> confirmsEmpty,
+        Func<int, string?>? readDocument)
+    {
+        if (field.CaretOffset != 0 || field.HasSelection || field.IsSecure || field.IsOffscreen
+            || field.HostIsPredicting || string.IsNullOrWhiteSpace(field.Text)
+            || !BrowserAppDetector.IsChromiumBrowser(field.ProcessName)) return field;
+        bool unnamedObject = field.Text == "\uFFFC" && field.Label.Length == 0 && field.HelpText.Length == 0;
+        if (unnamedObject || field.Text == field.Label || field.Text == field.HelpText)
+            return confirmsEmpty() ? field with { Text = "" } : field;
+
+        // A Chromium range split at the caret can return only the first code unit
+        // of a longer accessible name. A prefix is a reason to check, never to erase.
+        if (field.Text.Length != 1 || field.FieldId.Length == 0 || readDocument is null) return field;
+        int CandidateLength(string hint) =>
+            hint.Length is > 1 and <= 512 && hint[0] == field.Text[0] ? hint.Length : 0;
+        int name = CandidateLength(field.Label), help = CandidateLength(field.HelpText);
+        int length = Math.Max(name, help);
+        if (length == 0 || !confirmsEmpty()) return field;
+        // Ask for one extra unit so a longer real document cannot look like an exact match.
+        string? document = readDocument(length + 1);
+        if (document is null || !(name > 0 && document == field.Label || help > 0 && document == field.HelpText))
+            return field;
+        return confirmsEmpty() ? field with { Text = "" } : field;
+    }
+
+    /// <summary>
+    /// A blank ProseMirror composer in the desktop app can expose a single break at
+    /// offset zero. Keep the actual text in the snapshot, even if ValuePattern agrees.
+    /// Only a verified IME commit in this same field may account for its disappearance.
+    /// </summary>
+    public static bool MayHaveComposerBreak(FocusedField field) =>
+        field.Text is "\n" or "\r" && field.CaretOffset == 0 && field.FieldId.Length > 0
+        && !field.HasSelection && !field.IsSecure && !field.IsOffscreen && !field.HostIsPredicting
+        && (field.ProcessName.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase)
+            || field.ProcessName.Equals("Codex", StringComparison.OrdinalIgnoreCase))
+        && (field.ClassName.Length == 0 || field.ClassName.Split(' ').Contains("ProseMirror"));
+
     /// <summary>A provider can report a vertical insertion point as a zero-width text range.</summary>
     public static ScreenRect NormalizeCaret(ScreenRect caret) =>
         caret is { Width: 0, Height: > 0 } ? caret with { Width = 1 } : caret;

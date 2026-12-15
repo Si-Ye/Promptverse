@@ -42,6 +42,8 @@ public static class CompletionFinalizer
         if (GhostSpaceBoundary.IsStaleAfterTypedSpace(completion, preceding)) return null;
 
         string spaced = GhostSpaceBoundary.LiveAdjusted(completion, preceding, spacingIsExact ? preceding : null);
+        // History shortcuts and remembered suggestions can bypass model normalization.
+        spaced = SuggestionLengthPolicy.Trimmed(spaced, settings.WordRange.LowWords, settings.WordRange.HighWords);
         var vocabulary = ReferenceVocabulary.Words(preceding, live.TrailingText, settings.ExtendedContext);
         var references = vocabulary.ToHashSet(StringComparer.OrdinalIgnoreCase);
         CompletionSeamGuard.SpellingAssessment Assess(string word) =>

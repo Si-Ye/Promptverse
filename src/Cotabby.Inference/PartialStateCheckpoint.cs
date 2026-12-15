@@ -10,8 +10,8 @@ namespace Cotabby.Inference;
 public static class PartialStateReuse
 {
     /// <summary>
-    /// The checkpoint is saved this many prompt tokens before the prompt's end, so the next request
-    /// can retokenize or backspace over the last word and still replay at most this many tokens.
+    /// Target distance from the end of a confirmed prompt. Keeping a nearby checkpoint
+    /// lets the next request retokenize or backspace over the last word.
     /// </summary>
     public const int TailTokens = 8;
 
@@ -23,8 +23,14 @@ public static class PartialStateReuse
     /// starts at <paramref name="evaluateFrom"/> saves its checkpoint, or 0 to save none.
     /// </summary>
     /// <param name="existing">The current checkpoint's position, 0 when there is none.</param>
-    public static int CheckpointPosition(int evaluateFrom, int promptLength, int existing = 0)
+    /// <param name="isContinuationPrefetch">True for a continuation generated ahead of the next input.</param>
+    public static int CheckpointPosition(int evaluateFrom, int promptLength, int existing = 0,
+        bool isContinuationPrefetch = false)
     {
+        // There is only one recurrent checkpoint. Moving it into a speculative tail
+        // can force every short IME commit in the next draft to start cold. Keep
+        // it only when prefix comparison and rewind verified it for this request.
+        if (isContinuationPrefetch && existing > 0 && existing <= evaluateFrom) return 0;
         int at = Math.Max(evaluateFrom, promptLength - TailTokens);
         // Nothing is evaluated. A checkpoint at the very end lies past the prefix the next
         // keystroke shares, which would make that request evaluate the prompt cold.

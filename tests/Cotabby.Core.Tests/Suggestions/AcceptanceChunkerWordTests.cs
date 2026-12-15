@@ -5,6 +5,18 @@ namespace Cotabby.Core.Tests.Suggestions;
 [Collection(SpacelessSegmenter.Collection)]
 public sealed class AcceptanceChunkerWordTests
 {
+    [Fact]
+    public void LeadingChineseCommaSharesTheFirstWordOnlyWhenPunctuationIsEnabled()
+    {
+        using var segmenter = new SpacelessSegmenter("我", "明天", "𠀀", "打算", "去", "公园");
+        Assert.Equal("，我", AcceptanceChunker.NextChunk("，我打算去公园"));
+        Assert.Equal(" ，明天", AcceptanceChunker.NextChunk(" ，明天继续"));
+        Assert.Equal("，𠀀\uFE00", AcceptanceChunker.NextChunk("，𠀀\uFE00字"));
+        Assert.Equal("，", AcceptanceChunker.NextChunk("，我打算去公园", false));
+        Assert.Equal("，", AcceptanceChunker.NextChunk("，Atlas v1.0"));
+        Assert.Equal("，我打算去公园。", AcceptanceChunker.NextPhrase("，我打算去公园。明天再见"));
+    }
+
     [Theory]
     [InlineData("  world again", "  world")]
     [InlineData("world again", "world")]

@@ -153,16 +153,21 @@ public sealed class SuggestionCoordinatorContextTests : CoordinatorHarness
     [Fact]
     public async Task AnAnswerForTheOldConversation_IsNotShownInTheNewOne()
     {
-        Focus.Focus(Fields.Text("") with { FieldId = "composer", WindowTitle = "Chat with Ann" });
+        // Leave no later keystroke queued to start its own request in Bob's chat.
+        Focus.Focus(Fields.Text("hell") with { FieldId = "composer", WindowTitle = "Chat with Ann" });
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Engine.Hold = hold;
-        Type("hello");
-        await Eventually(() => !Engine.Requests.IsEmpty, "the request is generating");
+        Type("o");
+        await Eventually(() => Engine.Parked == 1 && Engine.Reached.Contains("hello"), "the complete reply is held");
+        var request = Assert.Single(Engine.Requests);
+        Assert.Equal("hello", request.Prefix);
+        Assert.Contains(request.SurfaceLines, line => line.Contains("Ann"));
 
         Focus.Replace(Focus.Current! with { WindowTitle = "Chat with Bob" });
         hold.SetResult();
 
         await StaysHidden();
+        Assert.Same(request, Assert.Single(Engine.Requests));
     }
 
     [Theory]
@@ -253,6 +258,24 @@ public sealed class SuggestionCoordinatorContextTests : CoordinatorHarness
             refreshInterval: TimeSpan.FromMilliseconds(20));
         Coordinator.Settings = SuggestionSettings.Default with { ScreenContext = true };
         return reader;
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(420)]
+    public async Task ADelayedScreenReadCannotRestartGenerationOnUnconfirmedPinyin(int delay)
+    {
+        WatchTheScreen(TimeSpan.FromMilliseconds(delay));
+        var field = Fields.Text("今天", "ChatGPT") with { FieldId = "composer", ImeLanguageId = 0x0804 };
+        Focus.Focus(field);
+        foreach (char c in "nihao") Hook.Press(Keys.Char(c));
+        await KeysHandled();
+        Focus.Replace(field with { Text = "今天ni'ha", CaretOffset = 7, CaretRect = field.CaretRect with { X = 93 } });
+        Hook.Press(Keys.Char(' '));
+        await Eventually(() => Coordinator.ScreenContext!.HasRead(field), "the synthetic screen was read");
+        await Settled();
+        Assert.Empty(Engine.Requests);
+        Assert.Empty(Overlay.Text);
     }
 
     [Fact]

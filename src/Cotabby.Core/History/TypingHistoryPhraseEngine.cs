@@ -20,6 +20,7 @@ public sealed class TypingHistoryPhraseEngine(
     /// whenever on-device history is on. The endpoint never takes a phrase, so it waits for its engine.
     /// </summary>
     public bool IsReady => inner.IsReady || (!usesEndpoint() && historyActive?.Invoke() == true);
+    public bool IsModelReady => inner.IsModelReady;
 
     /// <summary>
     /// A phrase is the user's own text, character for character, which matches the local engine's

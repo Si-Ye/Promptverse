@@ -30,8 +30,9 @@ public static class DecodeStopPolicy
 
         // A sentence end before the preset's minimum word count ("report.") made one ghost a single
         // word and the next a whole phrase. The model carries on into the next sentence instead.
-        if (minimumWords > 0 && GraphemeString.Words(accumulated).Count < minimumWords) return null;
-        return SentenceBoundaryClassifier.EndsSentence(accumulated) ? DecodeStopReason.SentenceBoundary : null;
+        if (!SentenceBoundaryClassifier.EndsSentence(accumulated)) return null;
+        if (minimumWords > 0 && SuggestionLengthPolicy.Units(accumulated).Count < minimumWords) return null;
+        return DecodeStopReason.SentenceBoundary;
     }
 
     /// <summary>The value written to the decode log's stop reason field.</summary>

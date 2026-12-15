@@ -75,27 +75,65 @@ public sealed class SendInputTextInserter : ITextInserter
     /// <summary>Pause between the backspaces of a replacement.</summary>
     private const int BackspaceSpacingMs = 4;
 
-    public async Task<bool> ReplaceAsync(FocusedField target, int deleteCount, string text, CancellationToken ct)
+    public async Task<bool> ReplaceAsync(FocusedField target, int deleteCount, string text, CancellationToken ct) =>
+        await ReplaceCoreAsync(target, deleteCount, text, ct, null).ConfigureAwait(false) == SuggestionEdit.Applied;
+
+    public Task<SuggestionEdit> ApplySuggestionAsync(
+        FocusedField target, int deleteCount, string text, Func<FocusedField, bool> stillCurrent) =>
+        ReplaceCoreAsync(target, deleteCount, text, CancellationToken.None, stillCurrent);
+
+    private async Task<SuggestionEdit> ReplaceCoreAsync(
+        FocusedField target, int deleteCount, string text, CancellationToken ct, Func<FocusedField, bool>? stillCurrent)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         Task? restore = null;
         try
         {
-            string? before = ReadPreceding(target);
+            // Bypass both the keystroke burst and its drop-repair heuristic.
+            // An uncertain window-message outcome must never fall back to typing.
+            if (stillCurrent is not null && NotepadEdit.Handles(target, deleteCount, text))
+            {
+                var result = NotepadEdit.Apply(target, text, () => _focus?.Refresh(readHostText: true),
+                    stillCurrent, new NotepadEditor(target));
+                _logger.LogInformation("Inserter (Notepad {Method}) chars={Chars} result={Result}",
+                    NotepadEdit.NeedsKeys(text) ? "unicode" : "EM_REPLACESEL", text.Length, result);
+                return result;
+            }
+            bool stale = false;
+            bool ConfirmTarget()
+            {
+                try
+                {
+                    if (_focus?.Refresh(readHostText: true) is { } live && stillCurrent!(live)) return true;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "The suggestion target could not be confirmed.");
+                }
+                stale = true;
+                return false;
+            }
+            if (stillCurrent is not null && !ConfirmTarget()) return SuggestionEdit.Stale;
+            string? before = stillCurrent is null ? ReadPreceding(target) : target.PrecedingText;
             if (before is not null && !EditRepair.StillBeforeCaret(target.PrecedingText, deleteCount, before))
             {
                 _logger.LogInformation("Edit skipped: the text before the caret changed since it was planned.");
-                return false;
+                return SuggestionEdit.Stale;
             }
             // The count is in UTF-16 units, and a host takes an emoji or a line break with one key.
             int backspaces = EditRepair.BackspacesFor(before ?? target.PrecedingText, deleteCount);
             // A paste saves the clipboard first, which can take a second. A key typed meanwhile
             // would be deleted in place of the planned text, so the check runs again before the backspaces.
-            bool StillPlanned() => before is null || deleteCount <= 0 || ReadPreceding(target) is not { } now
+            bool StillPlanned() => stillCurrent is not null ? ConfirmTarget()
+                : before is null || deleteCount <= 0 || ReadPreceding(target) is not { } now
                 || EditRepair.StillBeforeCaret(target.PrecedingText, deleteCount, now);
             (bool inserted, restore) = await EditLockedAsync(target, backspaces, text, StillPlanned, ct).ConfigureAwait(false);
-            if (inserted && restore is null) await RepairAsync(target, before, deleteCount, text, ct).ConfigureAwait(false);
-            return inserted;
+            // A failed clipboard preparation can also lead to a pending key burst.
+            // The Notepad document is checked by the coordinator without replay.
+            bool verifyOnly = stillCurrent is not null && target.IsNotepadDocument && deleteCount == 0;
+            if (inserted && restore is null && !verifyOnly)
+                await RepairAsync(target, before, deleteCount, text, ct).ConfigureAwait(false);
+            return inserted ? SuggestionEdit.Applied : stale ? SuggestionEdit.Stale : SuggestionEdit.Failed;
         }
         finally
         {
@@ -128,7 +166,8 @@ public sealed class SendInputTextInserter : ITextInserter
     {
         try
         {
-            return _focus?.Refresh() is { } field && field.IsSameField(target) ? field.PrecedingText : null;
+            return _focus?.Refresh(readHostText: target.BrowserDocumentKey is not null) is { } field
+                && TypingPrediction.IsSameCaretPlace(target, field) ? field.PrecedingText : null;
         }
         catch (Exception)
         {
@@ -228,6 +267,7 @@ public sealed class SendInputTextInserter : ITextInserter
             _logger.LogWarning("Clipboard could not be read or written, so the suggestion is not pasted.");
             // Text with a line break cannot be typed either, so nothing is deleted for it.
             if (SyntheticKeys.HasLineBreak(text)) return (false, null);
+            if (!stillPlanned()) return (false, null);
             if (!await SendBackspacesAsync(target, backspaces, ct).ConfigureAwait(false)) return (false, null);
             return (await TypeInBurstsAsync(target, text, ct).ConfigureAwait(false), null);
         }
@@ -247,7 +287,7 @@ public sealed class SendInputTextInserter : ITextInserter
             if (pasted)
             {
                 await Task.Delay(ClipboardSettleMs, ct).ConfigureAwait(false);
-                pasted = Send(target, KeySender.SendPaste, "paste");
+                pasted = (backspaces > 0 || stillPlanned()) && Send(target, KeySender.SendPaste, "paste");
             }
         }
         catch

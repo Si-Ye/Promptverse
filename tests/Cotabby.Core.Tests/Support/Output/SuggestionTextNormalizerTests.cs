@@ -148,13 +148,24 @@ public class SuggestionTextNormalizerTests
     }
 
     [Fact]
-    public void HoldsSingleLineSuggestionsToTheWordRange()
+    public void HoldsTheWholeSuggestionToTheWordRange()
     {
         var request = Request("I ") with { WordRange = new SuggestionWordRange(2, 4) };
         Assert.Equal("have been thinking about", Normalize("have been thinking about this for a while", request));
-        // Multi-line completions are not trimmed.
         Assert.Equal(
-            "have been thinking about this", Normalize("have been thinking about this", request with { IsMultiLineEnabled = true }));
+            "have been\nthinking about", Normalize("have been\nthinking about this", request with { IsMultiLineEnabled = true }));
+    }
+
+    [Theory]
+    [InlineData(2, 4)]
+    [InlineData(4, 7)]
+    [InlineData(7, 12)]
+    [InlineData(12, 20)]
+    public void TheFourPresetsLimitWholeHanElementsAcrossLines(int minimum, int maximum)
+    {
+        const string body = "春风吹过山谷带来兰花清香明天见面以后继续讨论这份计划";
+        var request = Request("我想") with { WordRange = new(minimum, maximum), IsMultiLineEnabled = true };
+        Assert.Equal("，" + body[..maximum].Insert(2, "\n"), Normalize("，" + body.Insert(2, "\n"), request));
     }
 
     [Fact]

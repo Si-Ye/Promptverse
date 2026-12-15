@@ -19,6 +19,42 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Theory]
+    [InlineData("，我打算去公园", 2)]
+    [InlineData("，明天再去", 3)]
+    public void WindowsWordBreakerRecognizesTheWordFollowingAChineseComma(string text, int expectedEnd) =>
+        Assert.Equal(expectedEnd, Win32.Text.IcuWordBreaker.FirstWordEnd(text, 1, text.Length));
+
+    [Theory]
+    [InlineData("very_short", 4)]
+    [InlineData("short", 7)]
+    [InlineData("medium", 12)]
+    [InlineData("long", 20)]
+    public void LegacyRangeAndPresentationOptionsSurvive(string preset, int upper)
+    {
+        var settings = SettingsStore.Parse($$"""
+            { "CompletionLengthPreset": "{{preset}}", "AllowMultiLine": true, "StreamWhileGenerating": false,
+              "DebounceMs": 120, "AcceptPunctuationWithWord": false, "ShowFollowingWords": false }
+            """).ToSuggestionSettings();
+        Assert.Equal(upper, settings.WordRange.HighWords);
+        Assert.True(settings.AllowMultiLine);
+        Assert.False(settings.StreamWhileGenerating);
+        Assert.Equal(120, settings.DebounceMs);
+        Assert.False(settings.AcceptPunctuationWithWord);
+        Assert.False(settings.ShowFollowingWords);
+    }
+
+    [Fact]
+    public void LegacyCustomRangeDoesNotTurnIntoAPreset()
+    {
+        var settings = SettingsStore.Parse("""
+            { "UseCustomWordRange": true, "CustomLowWords": 6, "CustomHighWords": 16, "StreamWhileGenerating": true }
+            """).ToSuggestionSettings();
+        Assert.Equal(6, settings.WordRange.LowWords);
+        Assert.Equal(16, settings.WordRange.HighWords);
+        Assert.True(settings.StreamWhileGenerating);
+    }
+
+    [Theory]
     [InlineData("zh-CN", "zh-Hans")]
     [InlineData("zh-SG", "zh-Hans")]
     [InlineData("zh-Hans", "zh-Hans")]

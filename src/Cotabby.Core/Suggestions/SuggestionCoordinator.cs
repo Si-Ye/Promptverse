@@ -36,9 +36,6 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
 
     private static readonly TimeSpan SessionWatchIdleAfter = TimeSpan.FromSeconds(3);
 
-    /// <summary>How many characters the host may still owe when the field is compared with what was typed.</summary>
-    private const int PublishLagChars = 8;
-
     /// <summary>A suggestion this close to typed through has its continuation generated ahead.</summary>
     private const int ContinuationPrefetchChars = 9;
 
@@ -83,12 +80,13 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     private volatile AcceptKeyOwnership? _ownership;
 
     private SuggestionSession? _session;
+    private int _sessionOffset;
 
     /// <summary>
     /// The request whose partials may still grow the visible suggestion. Null once the user types
     /// into it or accepts from it, which freezes it at what was streamed.
     /// </summary>
-    private string? _streamingRequestId;
+    private PartialStream? _streaming;
     private FocusedField? _sessionField;
     private bool _sessionAcceptedAny;
     private bool _sessionPrefetched;
@@ -119,7 +117,6 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
 
     private sealed record ClosedField(string Identity, long ReadAt);
     private AcceptedTail? _lastAcceptedTail;
-    private bool _queuedAccept;
 
     /// <summary>Text an automatic fix was last applied to. It stops a fix the host ignored from repeating.</summary>
     private volatile string? _lastAutoFixedText;
@@ -147,9 +144,12 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     private int _focusedPid;
 
     /// <summary>What the hook thread may accept right now.</summary>
-    private sealed record Offer(KeyBinding AcceptWord, KeyBinding AcceptAll);
+    private sealed record Offer(string RequestId, KeyBinding AcceptWord, KeyBinding AcceptAll,
+        int Offset, string Drawn, string? ContinuationOf);
 
-    private sealed record AcceptKeyOwnership(KeyBinding AcceptWord, long ExpiresAt);
+    private sealed record AcceptKeyOwnership(
+        string RequestId, KeyBinding AcceptWord, long ExpiresAt, FocusedField Field, string Expected,
+        IKeyHold? Hold = null);
 
     private sealed record AcceptedTail(string Text, string PrecedingText);
 
@@ -251,6 +251,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
             UpdateDebounce(value, lastLatencyMs: null);
             Post(() =>
             {
+                ClearCompositionSnapshot();
                 CancelSession("settings changed");
                 _closedField = null;
                 TrackScreen(_focus.Current, value);
@@ -270,6 +271,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
         _batterySaverWasOn = on;
         if (SuggestionAvailability.DisabledReason(_settings, _clock.GetUtcNow(), on) is { } reason)
         {
+            ClearCompositionSnapshot();
             CancelSession(reason);
             return;
         }
@@ -293,6 +295,8 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
         _disposed = true;
         _hook.KeyEvent -= OnKeyEvent;
         _focus.FocusChanged -= OnFocusChanged;
+        ClearCompositionSnapshot();
+        ReleaseOwnership();
         _prefetch?.Cancel();
         _prewarm?.Cancel();
         ScreenContext = null;
@@ -311,7 +315,8 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
 
     /// <summary>Dismissals hold within one field, so the same words stay offered in another. The memory lives in this process only.</summary>
     private static ulong DismissalScope(FocusedField field) =>
-        (uint)HashCode.Combine(field.ProcessId, field.FieldId, field.HelpText, ScreenContextSource.TitleKey(field.WindowTitle));
+        (uint)HashCode.Combine(field.ProcessId, field.FieldId, field.HelpText, ScreenContextSource.TitleKey(field.WindowTitle),
+            field.BrowserDocumentKey);
 
     /// <summary>Hands a fresh read of the field to the history recorder, which applies the same rules as suggestions.</summary>
     private void RecordHistory(FocusedField? field)

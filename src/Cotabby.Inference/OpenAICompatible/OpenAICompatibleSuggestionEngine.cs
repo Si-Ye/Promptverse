@@ -10,10 +10,8 @@ namespace Cotabby.Inference.OpenAICompatible;
 /// wire parsing. This type owns the settings snapshot, the prompt, sampling and normalization.
 /// </summary>
 /// <remarks>
-/// Like the local engine it surfaces one normalized chunk, because prompt echo and trailing
-/// duplication are only detectable on the full string. Partial results are normalized the same
-/// way and only let the coordinator keep a request alive while the user types the words it is
-/// producing. Configuration and transport failures are thrown with their user-facing message.
+/// Partial results are normalized like final answers, including retractions when a filter
+/// recognizes an echo. Configuration and transport failures retain their user-facing message.
 /// Cancellation ends the stream silently.
 /// </remarks>
 public sealed class OpenAICompatibleSuggestionEngine : ISuggestionEngine
@@ -62,11 +60,7 @@ public sealed class OpenAICompatibleSuggestionEngine : ISuggestionEngine
         Action<string>? partialHandler = null;
         if (onPartial is not null)
         {
-            partialHandler = cumulativeRaw =>
-            {
-                string text = normalizer.Normalize(cumulativeRaw).Text;
-                if (text.Length > 0) onPartial(text);
-            };
+            partialHandler = normalizer.Reporter(onPartial);
         }
 
         var started = Stopwatch.GetTimestamp();

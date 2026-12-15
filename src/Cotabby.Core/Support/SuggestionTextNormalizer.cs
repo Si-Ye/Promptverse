@@ -154,7 +154,11 @@ public static partial class SuggestionTextNormalizer
     /// gives already derived, for normalizing many partials of one completion.
     /// </summary>
     public static SuggestionNormalizationResult NormalizeDetailed(
-        string rawSuggestion, SuggestionNormalizationContext context)
+        string rawSuggestion, SuggestionNormalizationContext context) =>
+        NormalizeDetailed(rawSuggestion, context, preview: false);
+
+    internal static SuggestionNormalizationResult NormalizeDetailed(
+        string rawSuggestion, SuggestionNormalizationContext context, bool preview)
     {
         var request = context.Request;
         bool rawHadContent = !ScalarSets.IsBlank(rawSuggestion);
@@ -213,6 +217,8 @@ public static partial class SuggestionTextNormalizer
         // leading space. When the preceding text already ends with whitespace that space is dropped.
         // Keep meaningful word gaps while removing token spacing within Chinese text.
         normalized = CjkSpacing.Normalize(normalized, context.LastPrecedingGrapheme);
+        if (!request.IsMultiLineEnabled)
+            normalized = BeforeEscapedParagraph(normalized, context.PrecedingText, preview);
         if (ScalarSets.EndsWithWhitespace(request.PrecedingText))
         {
             var graphemes = new GraphemeString(normalized);
@@ -229,12 +235,61 @@ public static partial class SuggestionTextNormalizer
             return new(string.Empty, rejection);
         }
 
-        if (request.WordRange is { } range && !request.IsMultiLineEnabled)
+        if (request.WordRange is { } range)
         {
             normalized = SuggestionLengthPolicy.Trimmed(normalized, range.LowWords, range.HighWords);
         }
 
         return new(normalized, null);
+    }
+
+    // Some bilingual completions append an English paragraph after a complete
+    // Chinese sentence, spelling both line feeds literally. Hold the delimiter
+    // as it arrives so even an early accept sees just the sentence. A single
+    // escape, or a suffix that turns out to be a literal, is preserved at EOF.
+    private static string BeforeEscapedParagraph(string text, string preceding, bool preview)
+    {
+        const string delimiter = @"\n\n";
+        int slash = text.IndexOf('\\');
+        if (slash < 0) return text;
+        // A continuation can start exactly at the delimiter: the terminator
+        // may already have been accepted, with an optional trailing space.
+        var before = text.AsSpan(0, slash).TrimEnd(' ');
+        if (before.IsEmpty) before = preceding.AsSpan().TrimEnd(' ');
+        if (before.IsEmpty || !SentenceBoundaryClassifier.CjkSentenceTerminators.Contains(before[^1])) return text;
+        var suffix = text.AsSpan(slash);
+        if (suffix.StartsWith(delimiter, StringComparison.Ordinal))
+        {
+            var paragraph = suffix[delimiter.Length..].TrimStart();
+            if (!paragraph.IsEmpty && !char.IsAsciiLetterUpper(paragraph[0])) return text;
+            foreach (char c in paragraph)
+                if (!char.IsAsciiLetterOrDigit(c) && !" ,.!?:;'’-–—".Contains(c)) return text;
+        }
+        else if (!delimiter.AsSpan().StartsWith(suffix, StringComparison.Ordinal)
+            || !preview && suffix.Length <= 2) return text;
+
+        // Only the punctuation may remain on this side of the caret. Leave
+        // code, paths, mixed writing and explanations of escape syntax alone.
+        string sentence = text[..slash];
+        if (!IsChineseProse(preceding) || !IsChineseProse(sentence, requireHan: false)) return text;
+        string prose = preceding + sentence;
+        foreach (string topic in LiteralTopics)
+            if (prose.Contains(topic, StringComparison.Ordinal)) return text;
+        return sentence;
+    }
+
+    private static readonly string[] LiteralTopics = ["转义", "换行", "斜杠", "字面量", "正则", "字符串", "代码"];
+
+    private static bool IsChineseProse(string text, bool requireHan = true)
+    {
+        bool han = false;
+        foreach (var element in new GraphemeString(text))
+        {
+            if (ScalarSets.IsHan(element.Scalar)) han = true;
+            else if (!element.IsWhitespace && !element.IsAnyOf("，、；…" + SentenceBoundaryClassifier.CjkSentenceTerminators))
+                return false;
+        }
+        return han || !requireHan;
     }
 
     /// <summary>Removes an echoed prompt, then an echoed caret prefix, from the front of the output.</summary>

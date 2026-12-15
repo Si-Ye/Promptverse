@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Cotabby.Core.Focus;
 using Cotabby.Core.Text;
@@ -108,8 +110,11 @@ public sealed partial class ScreenContextSource : IDisposable
     /// Which field a session belongs to. The window title is part of it: a chat app can keep its
     /// composer while the conversation changes, and the old conversation must not leak into the new one.
     /// </summary>
-    public static string IdentityOf(FocusedField field) =>
-        $"{field.ProcessId}:{field.FieldId}:{TitleKey(field.WindowTitle)}";
+    public static string IdentityOf(FocusedField field)
+    {
+        string identity = $"{field.ProcessId}:{field.FieldId}:{TitleKey(field.WindowTitle)}";
+        return field.BrowserDocumentKey is { } key ? $"{identity}:doc:{key}" : identity;
+    }
 
     /// <summary>
     /// The title without what changes while the same document or conversation stays open: the
@@ -119,6 +124,10 @@ public sealed partial class ScreenContextSource : IDisposable
     /// "Report (2).docx" stays apart from "Report (3).docx".
     /// </summary>
     public static string TitleKey(string title) => TitleNoise().Replace(title, "").Trim();
+
+    /// <summary>The document's runtime id and normalized name. Do not retain its raw name in a field snapshot.</summary>
+    public static string BrowserDocumentKey(string runtimeId, string name) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.Unicode.GetBytes(runtimeId + "\0" + TitleKey(name))));
 
     [GeneratedRegex(@"^\s*(?:(?:[(\[]\d+\+?[)\]]|[*●•])\s*)+|\s*(?:[(\[]\d+\+?[)\]]|[*●•])(?=\s*$|\s+[-–—|]\s)")]
     private static partial Regex TitleNoise();

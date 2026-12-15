@@ -118,7 +118,7 @@ public static partial class CompletionContentPolicy
         return words;
     }
 
-    private static bool HasWordContent(string text)
+    internal static bool HasWordContent(string text)
     {
         var graphemes = new GraphemeString(text);
         return graphemes.PrefixLength(g => !g.IsLetterOrNumber) < graphemes.Count;

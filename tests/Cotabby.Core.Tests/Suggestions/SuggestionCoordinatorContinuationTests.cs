@@ -153,7 +153,9 @@ public sealed class SuggestionCoordinatorContinuationTests : CoordinatorHarness
             "the continuation generates while the insertion is still on its way");
         gate.SetResult();
         await Shown(" and more");
-        Assert.Single(Engine.Requests, r => r.Prefix == "hello world again today");
+        var continuation = Assert.Single(Engine.Requests, r => r.Prefix == "hello world again today");
+        Assert.Equal(!endpoint, continuation.IsContinuationPrefetch);
+        Assert.False(Engine.Requests.First().IsContinuationPrefetch);
     }
 }
 

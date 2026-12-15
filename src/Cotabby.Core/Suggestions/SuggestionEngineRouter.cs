@@ -35,9 +35,10 @@ public sealed class SuggestionEngineRouter : ISuggestionEngine
     {
         // The request was built from a settings snapshot, and the engine can change in between.
         // Typing history must never leave this PC, so a request that carries it is dropped.
-        if (_useEndpoint && request.HistoryExamples.Count > 0) return string.Empty;
+        bool endpoint = _useEndpoint;
+        if (endpoint && (request.LocalOnly || request.HistoryExamples.Count > 0)) return string.Empty;
         var stopwatch = Stopwatch.StartNew();
-        string text = await Active.GenerateAsync(request, ct, onPartial).ConfigureAwait(false);
+        string text = await (endpoint ? _endpoint : _local).GenerateAsync(request, ct, onPartial).ConfigureAwait(false);
         if (!ct.IsCancellationRequested) Completed?.Invoke((int)stopwatch.ElapsedMilliseconds);
         return text;
     }

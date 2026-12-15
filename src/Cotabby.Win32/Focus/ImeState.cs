@@ -38,8 +38,8 @@ internal static partial class ImeState
             // Checked first, so other layouts skip the two messages to the input method.
             if ((language & 0x3FF) is not (0x04 or 0x11 or 0x12)) return 0;
 
-            var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
-            IntPtr focus = GetGUIThreadInfo(thread, ref info) && info.hwndFocus != IntPtr.Zero ? info.hwndFocus : foreground;
+            IntPtr focus = FocusedWindow(thread);
+            if (focus == IntPtr.Zero) focus = foreground;
 
             IntPtr imeWindow = ImmGetDefaultIMEWnd(focus);
             if (imeWindow == IntPtr.Zero) return 0;
@@ -51,6 +51,12 @@ internal static partial class ImeState
         {
             return 0;
         }
+    }
+
+    internal static IntPtr FocusedWindow(uint thread)
+    {
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        return thread != 0 && GetGUIThreadInfo(thread, ref info) ? info.hwndFocus : IntPtr.Zero;
     }
 
     private static long? Query(IntPtr imeWindow, int command) =>

@@ -67,6 +67,8 @@ public class DecodeStopPolicyTests
     [Fact]
     public void SentenceStopWaitsForTheMinimumWordCount()
     {
+        Assert.Null(DecodeStopPolicy.Verdict("，明天见。", 4, minimumWords: 4));
+        Assert.Equal(DecodeStopReason.SentenceBoundary, DecodeStopPolicy.Verdict("，明天再见。", 4, minimumWords: 4));
         Assert.Null(DecodeStopPolicy.Verdict(" report.", 3, minimumWords: 4));
         Assert.Equal(
             DecodeStopReason.SentenceBoundary,

@@ -17,6 +17,11 @@ public class SuggestionLengthPolicyTests
     [InlineData("中👨‍👩‍👧‍👦文继续", 2, "中👨‍👩‍👧‍👦")]
     [InlineData("中文 Atlas v1.0 继续整理", 4, "中文 Atlas v1.0")]
     [InlineData("今天完成，明天继续整理", 5, "今天完成，")]
+    [InlineData("，我打算去公园", 4, "，我打算去")]
+    [InlineData("今天（下午）继续", 2, "今天")]
+    [InlineData("（𠀀\uFE00）cafe\u0301今天继续", 3, "（𠀀\uFE00）cafe\u0301今")]
+    [InlineData("明天\nAtlas v1.0继续整理", 5, "明天\nAtlas v1.0继")]
+    [InlineData("今天完成。\n明天见", 4, "今天完成。")]
     public void MixedLengthLimitsKeepUnicodeTextElementsAndClauseBoundaries(string text, int maximum, string expected) =>
         Assert.Equal(expected, SuggestionLengthPolicy.Trimmed(text, 2, maximum));
 

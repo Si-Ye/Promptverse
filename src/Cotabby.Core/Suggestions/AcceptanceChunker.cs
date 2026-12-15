@@ -36,7 +36,18 @@ public static class AcceptanceChunker
         if (tokenStart < index)
         {
             var first = Rune.GetRuneAt(remaining, tokenStart);
-            if (BeginsSpacelessScriptWord(first)
+            if (autoAcceptTrailingPunctuation && first.Value == '，' && tokenStart + 1 < index
+                && ScalarSets.IsHan(Rune.GetRuneAt(remaining, tokenStart + 1)))
+            {
+                int hanStart = tokenStart + 1;
+                // The fallback detects a whole script run, not a word. Bind only one
+                // complete element when dictionary segmentation is unavailable.
+                int? segmented = SpacelessWordEnd == ScriptRunWordEnd ? null : SpacelessWordEnd(remaining, hanStart, index);
+                int end = segmented > hanStart && segmented <= index ? segmented.Value
+                    : hanStart + StringInfo.GetNextTextElementLength(remaining.AsSpan(hanStart));
+                index = EndOfCjkPunctuationRun(remaining, end, index, includingOpeners: false);
+            }
+            else if (BeginsSpacelessScriptWord(first)
                 && SpacelessWordEnd(remaining, tokenStart, index) is { } wordEnd
                 && wordEnd > tokenStart)
             {
@@ -82,8 +93,12 @@ public static class AcceptanceChunker
             var chunk = NextChunk(remaining[consumed..], autoAcceptTrailingPunctuation);
             if (chunk.Length == 0) break;
 
-            int newline = chunk.IndexOf('\n');
-            if (newline >= 0) return remaining[..(consumed + newline + 1)];
+            int newline = chunk.AsSpan().IndexOfAny('\r', '\n');
+            if (newline >= 0)
+            {
+                int length = chunk.AsSpan(newline).StartsWith("\r\n") ? 2 : 1;
+                return remaining[..(consumed + newline + length)];
+            }
 
             consumed += chunk.Length;
             if (EndsAtPhraseBoundary(remaining[..consumed])) break;

@@ -23,6 +23,13 @@ public sealed record SuggestionRequest
     /// <summary>Maximum number of tokens the engine should emit.</summary>
     public required int MaxTokens { get; init; }
 
+    /// <summary>A request tied to a local input must never follow an engine switch to a server.</summary>
+    public bool LocalOnly { get; init; }
+
+    /// <summary>Local continuation ahead of the next input, including one deferred until the edit is confirmed.
+    /// A checkpoint reuse hint only. The request still follows the normal input and delivery checks.</summary>
+    public bool IsContinuationPrefetch { get; init; }
+
     /// <summary>The user's name for the persona conditioning line, or empty.</summary>
     public string UserName { get; init; } = "";
 

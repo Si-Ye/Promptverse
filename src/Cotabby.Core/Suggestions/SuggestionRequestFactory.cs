@@ -8,7 +8,7 @@ namespace Cotabby.Core.Suggestions;
 /// <summary>Pure builder converting a focus snapshot into a <see cref="SuggestionRequest"/>.</summary>
 public static class SuggestionRequestFactory
 {
-    private const int MaxPrefixChars = 14000;
+    public const int MaxPrefixChars = 14000;
     private const int MaxPrefixWords = 2400;
     private const int MaxSuffixChars = 192;
     private const int MaxClipboardContextCharacters = 1200;

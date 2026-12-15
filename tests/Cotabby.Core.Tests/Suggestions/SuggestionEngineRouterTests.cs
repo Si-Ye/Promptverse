@@ -23,6 +23,14 @@ public sealed class SuggestionEngineRouterTests
     }
 
     [Fact]
+    public async Task LocalRetryCannotFollowAnEngineSwitch()
+    {
+        _router.UseEndpoint = true;
+        Assert.Empty(await _router.GenerateAsync(Request with { LocalOnly = true }, CancellationToken.None));
+        Assert.Empty(_endpoint.Requests);
+    }
+
+    [Fact]
     public async Task GenerateAsync_UsesOnlyTheEndpointOnceSelected()
     {
         _router.UseEndpoint = true;

@@ -52,7 +52,9 @@ public static class GhostRowLayout
         if (input.RowLimit <= 0 || string.IsNullOrWhiteSpace(text)) return null;
         if (input.RightToLeft)
         {
-            return NewlineAt(text, 0) < text.Length ? null : new Result([text], false, showsKeycap) { VisibleLength = text.Length };
+            if (NewlineAt(text, 0) < text.Length) return null;
+            string row = text.TrimEnd();
+            return new Result([row], row.Length < text.Length, showsKeycap) { VisibleLength = row.Length };
         }
         var first = SingleRow(text, input.FirstRowWidth - keycap, width, showsKeycap);
         if (first is { IsTruncated: false } || input.RowLimit == 1 || input.BandWidth is not { } band) return first;
@@ -78,17 +80,21 @@ public static class GhostRowLayout
             start = atNewline ? SkipNewline(text, end) : end;
             budget = band;
         }
-        return rows.Any(row => !string.IsNullOrWhiteSpace(row))
-            ? new Result(rows, start < text.Length, false) { VisibleLength = start }
-            : first;
+        // 'start' is the scan cursor for the next row. A line break belongs to that
+        // row only once its contents have actually been drawn. Preserve interior offsets,
+        // including CRLF, indentation and spaces at a soft wrap.
+        int visible = text.AsSpan(0, start).TrimEnd().Length;
+        if (visible == 0) return first;
+        while (string.IsNullOrWhiteSpace(rows[^1])) rows.RemoveAt(rows.Count - 1);
+        rows[^1] = rows[^1].TrimEnd();
+        return new Result(rows, visible < text.Length, false) { VisibleLength = visible };
     }
 
     private static Result? SingleRow(string text, double budget, Func<string, double> width, bool showsKeycap)
     {
         int end = Break(text, 0, budget, width, allowWordSplit: true);
-        bool truncated = end < text.Length;
         while (end > 0 && char.IsWhiteSpace(text[end - 1])) end--;
-        return end == 0 ? null : new Result([text[..end]], truncated, showsKeycap) { VisibleLength = end };
+        return end == 0 ? null : new Result([text[..end]], end < text.Length, showsKeycap) { VisibleLength = end };
     }
 
     /// <summary>

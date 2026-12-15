@@ -89,6 +89,31 @@ public sealed partial class LlamaRuntimeCoreModelTests : IDisposable
     }
 
     [ModelFact]
+    public async Task InterruptedContinuationKeepsTheVerifiedHeadForANewSentence()
+    {
+        var log = new RecordingLogger();
+        using var core = NewCore(log);
+        const string first = Text + "今天下午";
+        const string speculative = first + "我们准备一起去附近的图书馆，把借来的书还回去，然后到花园里散步";
+        const string next = Text + "周末上午";
+        await core.GenerateAsync(first, Options, CancellationToken.None);
+        using var cancel = new CancellationTokenSource();
+        await core.GenerateAsync(speculative, Options with
+        {
+            IsContinuationPrefetch = true,
+            OnPartial = _ => cancel.Cancel(),
+        }, cancel.Token);
+        Assert.True(cancel.IsCancellationRequested);
+        string answer = await core.GenerateAsync(next, Options, CancellationToken.None);
+        Assert.True(log.LastReuse > 0, "A speculative tail displaced the checkpoint for the shared head.");
+        Assert.Equal(await FreshAsync(next), answer);
+
+        // A different context must never inherit state from the previous one.
+        string changed = "A new context. " + next;
+        Assert.Equal(await FreshAsync(changed), await core.GenerateAsync(changed, Options, CancellationToken.None));
+    }
+
+    [ModelFact]
     public async Task APromptCancelledMidEvaluationLeavesReusableMemory()
     {
         var log = new RecordingLogger();

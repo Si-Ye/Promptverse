@@ -17,7 +17,7 @@ namespace Cotabby.Win32.Focus;
 public sealed class PrecedingTextReads
 {
     /// <summary>Text kept before the caret. The request factory sends at most this much prefix.</summary>
-    public const int Kept = 14000;
+    public const int Kept = Core.Suggestions.SuggestionRequestFactory.MaxPrefixChars;
 
     /// <summary>A full read longer than this makes the field's next reads bounded.</summary>
     public const int LongDocumentChars = 64 * 1024;

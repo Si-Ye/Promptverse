@@ -19,4 +19,21 @@ public interface ITextInserter
     /// <paramref name="text"/> in their place.
     /// </summary>
     Task<bool> ReplaceAsync(FocusedField target, int deleteCount, string text, CancellationToken ct);
+
+    /// <summary>
+    /// Apply a freshly checked suggestion. An inserter which queues edits or prepares a paste
+    /// must check again after the wait, before sending any keys. Only a proven no-op returns
+    /// Stale. A failed edit may have sent some of its keys already.
+    /// </summary>
+    async Task<SuggestionEdit> ApplySuggestionAsync(
+        FocusedField target, int deleteCount, string text, Func<FocusedField, bool> stillCurrent)
+    {
+        bool sent = deleteCount == 0
+            ? await InsertAsync(target, text, CancellationToken.None).ConfigureAwait(false)
+            : await ReplaceAsync(target, deleteCount, text, CancellationToken.None).ConfigureAwait(false);
+        return sent ? SuggestionEdit.Applied : SuggestionEdit.Failed;
+    }
 }
+
+/// <summary>Submitted needs fresh publication evidence. Only Stale guarantees no attempted write.</summary>
+public enum SuggestionEdit { Applied, Stale, Failed, Submitted }
