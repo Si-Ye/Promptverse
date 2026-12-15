@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="476" viewBox="0 0 1120 476" role="img" aria-labelledby="title desc">
+  <title id="title">一次 Tab，接受一小段中文建议</title>
+  <desc id="desc">已输入周末天气不错。灰字建议是逗号、我打算去公园。按 Tab 之后，逗号和我变为正文，其余仍是灰字。按反引号接受可见余文，或按 Esc 取消。</desc>
+  <defs>
+    <linearGradient id="paper" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#101c36"/><stop offset="1" stop-color="#172c4e"/>
+    </linearGradient>
+    <linearGradient id="blue"><stop stop-color="#74e2e7"/><stop offset="1" stop-color="#80adff"/></linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.2" fill="#6682a5" opacity=".32"/></pattern>
+  </defs>
+  <rect width="1120" height="476" rx="24" fill="url(#paper)"/>
+  <rect x="610" width="478" height="476" fill="url(#dots)"/>
+  <g font-family="Segoe UI,Microsoft YaHei,Noto Sans CJK SC,sans-serif">
+    <path d="M52 57h12m6 0h10m-14-14v28" stroke="#74e2e7" stroke-width="4" stroke-linecap="round"/>
+    <text x="97" y="67" font-size="31" font-weight="700" fill="#f6fbff">Promptverse</text>
+    <text x="310" y="66" font-size="23" fill="#b5c9e5">提示万物</text>
+    <text x="1068" y="64" text-anchor="end" font-size="18" font-weight="600" letter-spacing="2" fill="#9fc7ff">WINDOWS  /  BETA 2</text>
+    <rect x="48" y="99" width="1024" height="278" rx="16" fill="#fafdff"/>
+    <g font-size="21" font-weight="600" fill="#355078">
+      <text x="84" y="162">输入后</text>
+      <text x="84" y="302">按一次</text>
+    </g>
+    <rect x="164" y="275" width="64" height="38" rx="8" fill="#e6f0ff" stroke="#9ebcde"/>
+    <text x="196" y="301" text-anchor="middle" fill="#174485" font-size="21" font-weight="600">Tab</text>
+    <path d="M84 237H1034" stroke="#d3dfed"/>
+    <g font-size="38" letter-spacing="0" fill="#132745">
+      <text x="272" y="176">周末天气不错</text>
+      <text x="508" y="176" fill="#75869f">，我打算去公园。</text>
+      <rect x="497" y="268" width="80" height="54" rx="7" fill="#c7f5ef"/>
+      <text x="272" y="309">周末天气不错<tspan fill="#066964">，我</tspan></text>
+      <text x="584" y="309" fill="#75869f">打算去公园。</text>
+    </g>
+    <path d="M502 140v44M578 273v44" stroke="#2471e1" stroke-linecap="round" stroke-width="3"/>
+    <g font-size="18">
+      <text x="272" y="209" fill="#355078">已输入的正文</text>
+      <text x="514" y="209" fill="#587093">待采纳的灰字</text>
+      <text x="537" y="350" fill="#086f69" text-anchor="middle">刚写入</text>
+      <text x="686" y="350" fill="#587093">剩余建议可以继续采纳</text>
+    </g>
+    <g fill="#f1f7ff" font-size="21">
+      <text x="52" y="436"><tspan font-weight="bold" fill="#82ebde">Tab</tspan>　逐词采纳</text>
+      <text x="340" y="436"><tspan font-weight="bold" fill="#82ebde">反引号</tspan>　收下可见余文</text>
+      <text x="718" y="436"><tspan font-weight="bold" fill="#82ebde">Esc</tspan>　保留正文，取消灰字</text>
+    </g>
+    <rect x="48" y="466" width="184" height="4" rx="2" fill="url(#blue)"/>
+  </g>
+</svg>

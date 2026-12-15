@@ -6,10 +6,10 @@ OutFile "${INSTALLER}"
 InstallDir "$LOCALAPPDATA\Programs\Promptverse\${ARCH}"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.7.0.0"
+VIProductVersion "${NUMERIC_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductName" "Promptverse"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}+${COMMIT}"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.7.0.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "${NUMERIC_VERSION}"
 VIAddVersionKey /LANG=1033 "FileDescription" "Promptverse ${ARCH} self-contained installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Promptverse and upstream contributors; AGPL-3.0"
 !insertmacro MUI_PAGE_WELCOME

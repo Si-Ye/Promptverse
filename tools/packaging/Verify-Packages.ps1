@@ -6,6 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Desktop/package lifecycle smoke is restricted to disposable GitHub runners' }
+$releaseVersion = & (Join-Path $PSScriptRoot 'Get-PackageVersion.ps1')
 $arch = $Runtime.Substring(4)
 if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant() -ne $arch -or
     [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant() -ne $arch) { throw 'Runner or PowerShell is not native' }
@@ -66,7 +67,7 @@ function Check-App([string]$Program, [string]$Name, [ValidateSet('first','model'
         $expectedMachine = if ($arch -eq 'arm64') { 0xaa64 } else { 0x8664 }
         if ($processMachine -ne 0 -or $nativeMachine -ne $expectedMachine) { throw "$Name app is running under emulation" }
         $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Program).ProductVersion
-        if ($version -notlike "*$Commit*") { throw 'Running executable does not match candidate SHA' }
+        if ($version -cne "$releaseVersion+$Commit") { throw 'Running executable does not match the release version and SHA' }
         if ($Mode -eq 'no-tray') {
             if (-not [PackageNative]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Could not close the fallback control window' }
         } else {
@@ -93,10 +94,15 @@ function Check-App([string]$Program, [string]$Name, [ValidateSet('first','model'
         if ($desktop -ne [IntPtr]::Zero -and -not [PackageNative]::CloseDesktop($desktop)) { throw 'Disposable desktop cleanup failed' }
     }
 }
-$zip = Join-Path $output "Promptverse-0.7.0-beta.1-$Runtime-portable.zip"
+$zip = Join-Path $output "Promptverse-$releaseVersion-$Runtime-portable.zip"
 $portable = Join-Path $scratch 'portable'
 [IO.Compression.ZipFile]::ExtractToDirectory($zip,$portable)
 $program = Join-Path $portable 'Cotabby.exe'
+& (Join-Path $PSScriptRoot 'Test-PackageDocs.ps1') -Root $portable -Version $releaseVersion
+$identity = Get-Content -LiteralPath (Join-Path $portable 'build-info.json') -Raw -Encoding utf8 | ConvertFrom-Json
+if ($identity.version -cne $releaseVersion -or $identity.commit -cne $Commit -or $identity.runtime -cne $Runtime) {
+    throw 'Portable build identity differs from the checked-out release.'
+}
 $absentProfile = Join-Path $scratch 'not-running-profile'
 foreach ($arguments in @(@('--quit'),@('--data-dir',('"' + $absentProfile + '"'),'--quit'))) {
     $request = Start-Process -FilePath $program -ArgumentList $arguments -PassThru -Wait -WindowStyle Hidden
@@ -107,7 +113,10 @@ Check-App $program 'portable-persistence' 'persist' (Join-Path $scratch 'portabl
 Check-App $program 'portable-model' 'model'
 Check-App $program 'portable-no-tray' 'no-tray'
 $install = Join-Path $scratch 'installed'
-$installer = Join-Path $output "Promptverse-0.7.0-beta.1-$Runtime-setup.exe"
+$installer = Join-Path $output "Promptverse-$releaseVersion-$Runtime-setup.exe"
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($installer).ProductVersion -cne "$releaseVersion+$Commit") {
+    throw 'Installer version or commit mismatch'
+}
 $setup = Start-Process -FilePath $installer -ArgumentList @('/S',('/D=' + $install)) -PassThru -Wait -WindowStyle Hidden
 if ($setup.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $install 'Cotabby.exe'))) { throw 'Silent installation failed' }
 $payloadFiles = @(Get-ChildItem -LiteralPath $portable -Recurse -File)

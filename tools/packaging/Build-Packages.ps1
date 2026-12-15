@@ -2,16 +2,21 @@ param(
     [Parameter(Mandatory)][ValidateSet('win-x64','win-arm64')][string]$Runtime,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$Commit = '',
-    [string]$Version = '0.7.0-beta.1'
+    [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$projectVersion = & (Join-Path $PSScriptRoot 'Get-PackageVersion.ps1')
+if ($Version -and $Version -cne $projectVersion) { throw 'The requested version must match Cotabby.App.csproj' }
+$Version = $projectVersion
+$numericVersion = ($Version -split '-')[0] + '.0'
 Push-Location $repoRoot
 try {
     $head = (& git rev-parse HEAD).Trim()
     if (-not $Commit) { $Commit = $head }
     if ($Commit -ne $head -or $Commit -notmatch '^[0-9a-f]{40}$') { throw 'Commit must be the exact checked out SHA' }
-    if (& git status --porcelain=v1 -uall) { throw 'Commit source changes before packaging' }
+    $changes = & git status --porcelain=v1 -uall
+    if ($LASTEXITCODE -or $changes) { throw 'Commit source changes before packaging' }
     $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $output = [IO.Path]::GetFullPath($OutputDirectory)
@@ -40,9 +45,16 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'src/Cotabby.Core/Resources/Spelling/NOTICE.md') -Destination (Join-Path $payload 'licenses/Spelling-NOTICE.md')
     Copy-Item -Path (Join-Path $repoRoot 'licenses/*') -Destination (Join-Path $payload 'licenses') -Recurse
     [IO.Directory]::CreateDirectory((Join-Path $payload 'docs')) | Out-Null
-    foreach ($doc in @('isolated-profile.md','build-and-test.md','release-notes-0.7.0-beta.1.md')) {
+    foreach ($doc in @('README.md','getting-started.md','privacy.md','troubleshooting.md','isolated-profile.md',
+            'build-and-test.md',"release-notes-$Version.md","validation-$Version.md")) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "docs/$doc") -Destination (Join-Path $payload 'docs')
     }
+    $pictures = Join-Path $payload 'docs/images'
+    [void][IO.Directory]::CreateDirectory($pictures)
+    Get-ChildItem -LiteralPath (Join-Path $repoRoot 'docs/images') -File |
+        Where-Object Extension -In '.svg','.png' |
+        Copy-Item -Destination $pictures
+    & (Join-Path $PSScriptRoot 'Test-PackageDocs.ps1') -Root $payload -Version $Version
     $arch = $Runtime.Substring(4)
     # The GGML DLLs import these MSVC libraries. App-local redistributables keep portable
     # packages usable without depending on a developer machine's system-wide VC installation.
@@ -73,7 +85,7 @@ try {
     }
     $program = Join-Path $payload 'Cotabby.exe'
     $productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($program).ProductVersion
-    if ($productVersion -notlike "*$Commit*") { throw 'Apphost does not contain candidate SHA' }
+    if ($productVersion -cne "$Version+$Commit") { throw 'Apphost version or commit mismatch' }
     $nativeRoot = Join-Path $payload "runtimes/$Runtime/native"
     if ($arch -eq 'x64') { $nativeRoot = Join-Path $nativeRoot 'noavx' }
     if (-not (Test-Path -LiteralPath (Join-Path $nativeRoot 'llama.dll'))) { throw 'Native CPU backend is missing' }
@@ -99,7 +111,7 @@ try {
     $base = "Promptverse-$Version-$Runtime"
     $installer = Join-Path $output ($base + '-setup.exe')
     $zip = Join-Path $output ($base + '-portable.zip')
-    & $makensis /NOCONFIG /V2 "/DVERSION=$Version" "/DARCH=$arch" "/DCOMMIT=$Commit" `
+    & $makensis /NOCONFIG /V2 "/DVERSION=$Version" "/DNUMERIC_VERSION=$numericVersion" "/DARCH=$arch" "/DCOMMIT=$Commit" `
         "/DPAYLOAD=$payload" "/DINSTALLER=$installer" "/DUNINSTALL_INCLUDE=$include" (Join-Path $PSScriptRoot 'installer.nsi')
     if ($LASTEXITCODE) { throw 'NSIS compilation failed' }
     [IO.Compression.ZipFile]::CreateFromDirectory($payload,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)

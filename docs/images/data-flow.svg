@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1110" height="486" viewBox="0 0 1110 486" role="img" aria-labelledby="title desc">
+<title id="title">什么内容会给模型，什么时候写入文字</title>
+<desc id="desc">从可用输入框及已启用上下文组织请求，选择本地模型或用户配置的端点。显示灰字后，采纳前重新核实焦点和正文。</desc>
+<rect width="1110" height="486" rx="22" fill="#f4f8fc"/>
+<defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#587697"/></marker></defs>
+<g font-family="Segoe UI,Microsoft YaHei,Noto Sans CJK SC,sans-serif" fill="#172f4b">
+<text x="40" y="52" font-size="28" font-weight="700">从输入到采纳，文字去了哪里？</text>
+<g fill="none" stroke="#587697" stroke-width="2.5" marker-end="url(#arr)">
+<path d="M307 208h49v-74h60"/><path d="M356 208v77h60"/>
+<path d="M686 134h56v74h49"/><path d="M686 285h56v-77h49"/>
+<path d="M935 310v66"/></g>
+<rect x="40" y="105" width="267" height="205" rx="16" fill="#fff" stroke="#b4c9db"/>
+<rect x="417" y="76" width="269" height="115" rx="16" fill="#dcf5ef" stroke="#64b6a1"/>
+<rect x="417" y="227" width="269" height="115" rx="16" fill="#fff1dc" stroke="#dda04b"/>
+<rect x="792" y="105" width="278" height="205" rx="16" fill="#e4efff" stroke="#8eb7e3"/>
+<rect x="792" y="377" width="278" height="70" rx="15" fill="#143f70"/>
+<g font-size="23" font-weight="700"><text x="63" y="149">编辑器与设置</text><text x="442" y="116" fill="#0a6855">本机模型 · 默认</text><text x="442" y="268" fill="#915119">远程端点 · 自选</text><text x="817" y="149">先显示灰字</text><text x="931" y="421" text-anchor="middle" fill="#fff">写入可见部分</text></g>
+<g font-size="19" fill="#35536e">
+<text x="63" y="190">当前输入框的上下文</text><text x="63" y="225">按设置加入应用、屏幕</text><text x="63" y="256">和剪贴板等信息</text>
+<text x="442" y="150">GGUF 在电脑上推理</text><text x="442" y="300">请求发到你填写的地址</text>
+<text x="817" y="190">按采纳键后重新确认</text><text x="817" y="224">光标、焦点和正文</text><text x="817" y="258">条件失效则撤下建议</text>
+<text x="40" y="393">输入历史默认关闭，写作示例仅供本地模型使用。</text>
+<text x="40" y="428">无可用建议时，Tab 交还原应用。</text>
+</g></g></svg>

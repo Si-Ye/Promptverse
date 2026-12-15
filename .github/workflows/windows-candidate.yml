@@ -1,7 +1,7 @@
 name: Windows candidate packages
 on:
   push:
-    branches: [release/0.7.0-beta.1]
+    branches: ['release/*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +27,14 @@ jobs:
       COTABBY_EXPECTED_ARCHITECTURE: ${{ matrix.rid }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check release identity and illustrated guides
+        shell: pwsh
+        run: |
+          $version = & ./tools/packaging/Get-PackageVersion.ps1
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -cne "release/$version") {
+            throw "The release branch must match Cotabby.App.csproj ($version)"
+          }
+          ./tools/packaging/Test-PackageDocs.ps1 -Root $env:GITHUB_WORKSPACE -Version $version
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
