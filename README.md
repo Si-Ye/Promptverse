@@ -13,6 +13,10 @@
 
 在记事本、网页表单或 Codex 草稿里停一下，Promptverse 会尝试用灰字续写。按 <kbd>Tab</kbd> 收一部分，按反引号键收下可见余文，按 <kbd>Esc</kbd> 放弃。继续输入时，建议会跟着正文更新。
 
+> **源码交接 · 2026-12-22**　这里保存了 Beta.3 的开发进度，尚未发布。第二阶段的敏感输入保护仍有漏判，**请勿用这份开发代码处理账号、验证码或私密资料**。下方下载、配图与性能数据仍对应 Beta.2。[开发状态与待办](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)
+>
+> **第一次接手项目？** 在源码目录双击 `docs/handbook.html`，从一次 Tab 跟到实际代码。网页内含 VS Code 和 Cline 操作步骤、可搜索的文件地图与练习。[在 GitHub 查看手册文件](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/handbook.html) 后点 Download raw file，再用浏览器打开。手册无需启动程序或配置模型。
+
 ![灰字采纳示意。输入“周末天气不错”后，首次 Tab 将“，我”写成正文，余下“打算去公园。”仍是灰字。](docs/images/ghost-text.svg)
 
 *图为逐词采纳示意。后面的设置图来自本版 WPF 界面和示例配置。实际建议由输入内容和模型共同决定。*
@@ -74,7 +78,7 @@
 
 ## 兼容性与反馈
 
-已在 Windows 记事本、Chrome、Edge 和 Codex 桌面版的指定输入框实测。Word、VS Code、多屏跨 DPI 和部分自绘编辑器尚未覆盖。密码框、只读框、有选区的字段和无法定位的输入框会受到保护。应用若未正确报告控件状态，识别也会受影响。
+Beta.2 已在 Windows 记事本、Chrome、Edge 和 Codex 桌面版的指定输入框实测。该版的验证范围不含 Word、VS Code、多屏跨 DPI 和部分自绘编辑器。程序会避开已识别的密码框、只读框、有选区的字段和无法定位的输入框。普通文本框也可能要求输入秘密，自动识别不保证完整。处理敏感信息前，请暂停补全或禁用相应应用。
 
 - [没有灰字、位置偏移、Tab 不生效](docs/troubleshooting.md)
 - [模型、日志、输入记录存在哪里](docs/privacy.md)
@@ -85,7 +89,7 @@
 
 ## 开发与来源
 
-解决方案为 `Cotabby.sln`。使用匹配的 .NET 10 SDK。构建命令、代码目录和两种架构的打包要求见[开发与发布指南](docs/build-and-test.md)。
+解决方案为 `Cotabby.sln`。使用匹配的 .NET 10 SDK。先按[构建与测试指南](docs/build-and-test.md)跑一条不操作桌面的测试，再考虑修改。源码中的 `Cotabby` 沿用原项目标识，当前开发方向由分支和提交确定，版本号仍为 `0.7.0-beta.2`。
 
 本项目沿用 [Cotabby Windows](https://github.com/Msde-7/cotabby-windows) 和 [Cotabby macOS](https://github.com/FuJacob/cotabby) 的代码和设计。感谢 FuJacob、jam-cai、akramj13、Windows 移植版和社区贡献者，以及 llama.cpp、LLamaSharp、H.NotifyIcon、SymSpell、gemoji、Windows 拼写检查和 .NET/WPF 生态。
 

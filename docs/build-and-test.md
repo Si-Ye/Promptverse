@@ -2,6 +2,8 @@
 
 [文档目录](README.md) · [独立配置](isolated-profile.md) · [Beta.2 的测量方法](validation-0.7.0-beta.2.md)
 
+源码交接时的开发分支为 `Si-Ye/Promptverse提示万物`，候选 Q 的代码提交为 `e549d12`。Beta.3 尚未发布，敏感字段的独立复验未通过。请在源码目录打开 `docs/handbook.html` 阅读逐步课程，[开发状态](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)记录限制与测试口径。
+
 ## 从哪里开始
 
 | 目录 | 主要职责 |
@@ -21,24 +23,42 @@
 
 ## 构建
 
-在 Windows 上安装对应架构的 .NET 10 SDK 和 PowerShell 7。仓库的 `global.json` 指定 10.0.404 起的 SDK 选择策略。下例从仓库根目录运行。首次还原需要访问 NuGet。
+在 Windows 上安装对应架构的 .NET 10 SDK 和 PowerShell 7。仓库的 `global.json` 使用 10.0.404 和 latestFeature 策略。优先用 10.0.404 复现。已有工作目录时，在 VS Code 选择「文件 → 打开文件夹」，选中直接包含 `Cotabby.sln` 的那一层，跳过克隆。不要在当前仓库里再克隆一份。
+
+只在新电脑或空的父目录中执行以下两行。省略分支参数会得到默认分支，可能与本文不同。
 
 ```powershell
-git clone https://github.com/Si-Ye/Promptverse.git
-Set-Location Promptverse
+git clone --branch 'Si-Ye/Promptverse提示万物' https://github.com/Si-Ye/Promptverse.git Promptverse
+Set-Location -LiteralPath .\Promptverse
+```
+
+已有项目从这里开始。先确认解决方案存在、当前分支正确。工作区中若有不认识的改动，先保留并查明归属。首次还原需要 NuGet 网络或齐全的本地缓存。
+
+```powershell
+Test-Path -LiteralPath .\Cotabby.sln
+git status --short --branch
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 dotnet --version
 dotnet restore Cotabby.sln --configfile tools/packaging/NuGet.config
 dotnet build Cotabby.sln -c Release --no-restore
+dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~SuggestionLengthPolicyTests'
 ```
 
-用 `dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir "D:\Promptverse-Profiles\dev" --settings` 可开启独立配置。运行前先检查是否有其他实例。
+逐行执行，任何一步失败先停下看第一条错误。最后一条只跑长度规则，不用下载 GGUF。改过 C# 后要再构建，或在单测命令里去掉 `--no-build`。测试输出必须包含实际执行的用例，匹配零项不能算通过。
+
+只阅读和做练习无需启动软件。需要用专门的测试桌面时，先退出原实例，按[隔离运行](isolated-profile.md)准备空目录。用 `dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir "D:\Promptverse-Profiles\dev" --settings` 可开启独立配置。请勿在此目录保存个人输入或端点凭据。
 
 ## 测试
 
+先单独运行 Core。全解决方案还覆盖 Windows 界面测试，部分测试会创建窗口。不要在演示或正在输入时启动真实桌面工具。`Cotabby.Tools.AppSmoke` 会打开记事本并模拟输入。`InferenceSmoke` 可下载模型，`CoordinatorSmoke` 使用模拟输入和实际本机模型。
+
 ```powershell
-$env:COTABBY_MODELS_DIR = Join-Path $env:TEMP 'promptverse-test-models'
+$env:COTABBY_CLIPBOARD_TEST = '0'
+$env:COTABBY_DEBUG_LOG = '0'
+$env:COTABBY_MODELS_DIR = Join-Path $env:TEMP ('promptverse-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $env:COTABBY_MODELS_DIR -Force | Out-Null
+dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-build --no-restore
+# 准备好 Windows 界面测试环境后，另行执行全套
 dotnet test Cotabby.sln -c Release --no-build --logger trx
 ```
 
@@ -48,6 +68,8 @@ dotnet test Cotabby.sln -c Release --no-build --logger trx
 - 排查输入错误先用虚构数据。验证切焦和标题变化时，同时检查原文、Tab 去向和另一窗口是否收到写入。验证流式交接时，要区分第一帧、增长帧、最终结果与按键发生的时间。
 
 ## 本地打包
+
+以下是后续发布流程的说明。当前代码保留 Beta.2 的版本号，仅供开发交接，不能拿它覆盖同名预发布包。打包脚本按清单复制用户指南，源码专用的接手网页和阶段说明无需随安装包分发。
 
 先确认需要的 Visual Studio VC 可再发行组件、NSIS 3 和对应的 .NET 运行时可用。脚本要求干净工作树，输出必须是新目录。选择与目标对应的 RID。在同一工作树构建两个架构时请顺序执行。
 

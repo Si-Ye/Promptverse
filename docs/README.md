@@ -1,5 +1,7 @@
 # 提示万物 · 文档导航
 
+**接手源码**　双击源码里的 `docs/handbook.html`，可离线阅读、查找文件、练习测试和 Git。在线仓库可从[手册文件](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/handbook.html)下载原文件。[开发状态与下一步](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)单独记录 Beta.3 未完成项。这两份资料随源码提供，下面的用户说明与发布验证仍以 Beta.2 为准。
+
 **第一次使用**　[选版本、下载和安装](../README.md) → [第一次中文补全](getting-started.md) → [按需要调整上下文](privacy.md)。
 
 | 我现在想做什么 | 入口 |

@@ -1,0 +1,2616 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>提示万物 · 开发接手手册</title>
+<style>
+:root{--bg:#fff;--panel:#f5f7fb;--ink:#1b2e4a;--body:#32465f;--muted:#57708e;--line:#dfe6ef;--blue:#215cce;--tint:#e7efff;--sky:#edf5ff;--warm:#fff6e4;--note:#935319;--success:#11725d;--error:#ae3e38;--reading:17px;--sidebar:265px;--bar:64px;--font:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;--mono:"Cascadia Code","SFMono-Regular",Consolas,"Microsoft YaHei",monospace}
+:root[data-theme=night]{color-scheme:dark;--bg:#111b2a;--panel:#172538;--ink:#eff5ff;--body:#d2dfed;--muted:#a0b4d0;--line:#30445e;--blue:#8db9ff;--tint:#213d66;--sky:#182e4b;--warm:#342b20;--note:#ffc47a;--success:#62d7ab;--error:#ff9791}
+*{box-sizing:border-box}
+html{scroll-padding-top:calc(var(--bar) + 24px);scrollbar-gutter:stable}
+body{margin:0;background:var(--bg);color:var(--body);font-family:var(--font);-webkit-font-smoothing:antialiased;line-height:1.72}
+button,input,select{font:inherit;color:inherit}
+button,select,summary{cursor:pointer}
+button{background:none;border:0;padding:0}a{color:var(--blue);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{text-decoration-thickness:2px}
+button,a,select{touch-action:manipulation}
+:focus-visible{outline:3px solid #4c89fa;outline-offset:3px;border-radius:4px}
+[hidden]{display:none!important}
+::selection{background:#bbd8ff;color:#102348}
+.icon{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.skip{position:fixed;z-index:25;left:6px;top:-90px;background:var(--bg);padding:10px}.skip:focus{top:6px}
+#side{width:var(--sidebar);height:100dvh;position:fixed;inset:0 auto 0 0;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:25px 16px 15px;z-index:12}
+.brand{display:flex;align-items:center;text-decoration:none;color:var(--ink);gap:13px;font-size:19px;font-weight:750;letter-spacing:1px;line-height:1.22;padding:0 8px}
+.brand small{display:block;letter-spacing:.3px;font-size:12px;color:var(--muted);font-weight:500;margin-top:4px}
+.brand img{border-radius:12px;box-shadow:0 2px 6px #2e52881a}
+.find{display:flex;align-items:center;gap:9px;font-size:14px;background:var(--bg);border:1px solid var(--line);padding:10px 12px;color:var(--muted);border-radius:10px;margin:23px 3px 8px;line-height:1.35}
+.find:hover,.file:hover{border-color:var(--blue)}
+kbd{font:inherit;font-size:.87em;font-weight:600;display:inline-block;min-width:22px;line-height:1.55;text-align:center;border-radius:5px;border:1px solid var(--line);padding:1px 6px;background:var(--panel);box-shadow:0 1px 0 var(--line);margin:0 2px}
+.find kbd{margin-left:auto}
+#nav{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:0 3px 12px;flex:1}
+#nav .group{font-weight:650;letter-spacing:1.2px;font-size:12px;color:var(--muted);margin:22px 10px 8px}
+#nav a{font-size:14px;display:flex;align-items:center;gap:11px;text-decoration:none;padding:7px 11px;color:var(--body);border-radius:8px;margin-block:1px;line-height:1.6;min-height:36px}
+#nav a:hover{background:var(--line)}#nav a[aria-current=page]{background:var(--tint);color:var(--blue);font-weight:700}
+#nav .ord{width:18px;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px;text-align:center}#nav [aria-current] .ord{color:var(--blue)}
+#nav .done{color:var(--success);display:none;margin-left:auto}#nav .checked .done{display:inline-flex}
+.progress{padding:15px 7px 3px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}.progress div{display:flex;justify-content:space-between}
+.progress button{color:var(--blue);font-weight:650}progress{height:5px;display:block;width:100%;appearance:none;border:0;border-radius:4px;margin-top:10px;background:var(--line)}progress::-webkit-progress-bar{background:var(--line);border-radius:4px}progress::-webkit-progress-value{background:var(--blue);border-radius:4px}progress::-moz-progress-bar{background:var(--blue)}
+.page{margin-left:var(--sidebar)}
+#bar{position:sticky;top:0;z-index:6;height:var(--bar);display:flex;align-items:center;gap:8px;padding:0 clamp(20px,4vw,72px);border-bottom:1px solid var(--line);background:var(--bg);font-size:14px}
+.bookico{color:var(--blue)}.bookname{font-weight:650;color:var(--ink)}
+#crumb{color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#crumb::before{content:'/';color:var(--muted);margin:0 14px 0 7px}
+.gap{flex:1}#line{position:absolute;left:0;bottom:-1px;height:2px;background:var(--blue)}
+.iconbtn{width:36px;height:36px;display:inline-grid;place-items:center;border-radius:8px;color:var(--muted);font-size:17px;font-weight:650;flex:none}
+.iconbtn:hover{background:var(--panel);color:var(--blue)}
+.mobile{display:none}
+main{max-width:1024px;margin:auto;padding:38px clamp(24px,4vw,66px) 70px;outline:0!important}
+article{font-size:var(--reading);overflow-wrap:anywhere}
+article:not(#home){max-width:830px;margin:auto}
+h1,h2,h3{color:var(--ink);line-height:1.4;letter-spacing:-.025em;text-wrap:balance}
+h1{font-size:clamp(32px,3.3vw,44px);margin:10px 0 14px;font-weight:750}
+h2{font-size:1.46em;margin:2em 0 .8em}
+h3{font-size:1.15em;margin:1.6em 0 .65em}
+p{margin:.85em 0 1.05em;line-height:1.9}
+strong{color:var(--ink);font-weight:700}
+li+li{margin-top:.67em}li::marker{color:var(--blue);font-weight:650}
+ol,ul{padding-left:1.55em}article p,article li{max-width:49em}
+.intro{color:var(--muted);font-size:1.08em;margin:0 0 1.4em}
+.chlabel,.edition{font-size:13px;color:var(--blue);font-weight:650;letter-spacing:.5px}
+.chlabel{display:flex;gap:16px;align-items:center}
+.jump{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;font-size:.85em;padding:12px 0;border:1px solid var(--line);border-width:1px 0}
+.jump a{color:var(--muted);text-decoration:none;line-height:1.85}.jump a:hover{color:var(--blue);text-decoration:underline}
+.cover{position:relative;background:linear-gradient(110deg,var(--sky),var(--tint));border-radius:24px;display:grid;grid-template-columns:1.18fr 1fr;align-items:center;overflow:hidden;isolation:isolate;padding:30px 24px 28px clamp(24px,3vw,47px)}
+.welcome{z-index:1}
+.cover h1{font-size:clamp(36px,3.7vw,54px);letter-spacing:-.045em;font-weight:800;line-height:1.23;margin:17px 0 16px}
+.cover h1 span{color:var(--blue);letter-spacing:-.05em}
+.edition{display:flex;gap:9px;align-items:center}
+.edition span{height:8px;width:8px;background:#497de9;border-radius:50%;box-shadow:0 0 0 4px #699afa22}
+.cover p{font-size:.95em;line-height:1.82;max-width:23em;margin:0 0 21px}
+.art{width:104%;margin:0 -4% 0 0;display:block}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.welcome .row{gap:22px}.textlink{font-size:15px;font-weight:650;text-decoration:none}.textlink:hover{text-decoration:underline}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:9px;min-height:41px;display:inline-flex;align-items:center;gap:8px;padding:8px 15px;font-weight:600;text-decoration:none;font-size:14px;line-height:1.45;color:var(--ink);justify-content:center}
+.btn:hover,.choice:hover{border-color:var(--blue);color:var(--blue)}.btn.primary{background:var(--blue);color:var(--bg);border-color:transparent}.btn.primary:hover{filter:brightness(1.1)}.welcome .btn{padding:12px 20px;font-size:15px}
+button:disabled{cursor:default;opacity:.5}
+code,pre,.filename,.path{font-family:var(--mono);font-size:.91em;letter-spacing:0}
+code{color:var(--ink);background:var(--panel);border-radius:5px;padding:2px 5px;overflow-wrap:anywhere}
+code.file{color:var(--blue);cursor:pointer;padding-inline:3px;background:none;text-decoration:underline dotted;text-underline-offset:4px;text-decoration-thickness:1px}
+code.file:hover{background:var(--tint)}
+.snip{border-radius:13px;overflow:hidden;color:#e3efff;background:#14243b;margin:1.2em 0}
+.snip header{display:flex;justify-content:space-between;align-items:center;background:#203451;padding:9px 17px;color:#c5d5f1;font-size:13px;font-weight:600}
+.snip button{display:flex;align-items:center;gap:6px;min-height:28px;padding:2px 6px;border-radius:4px}
+.snip button:hover{background:#2f4a70;color:#fff}
+.snip .icon{width:15px}
+pre{margin:0;padding:17px 20px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;tab-size:4}
+pre code{background:none;padding:0;color:inherit;font-size:1em}
+.scroll{width:100%;overflow:auto;margin:1.1em 0;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;text-align:left;font-size:.92em;width:100%;line-height:1.75}
+th,td{border-bottom:1px solid var(--line);padding:12px 16px;vertical-align:top;overflow-wrap:anywhere}th{background:var(--panel);font-size:.94em}
+td:first-child{color:var(--ink);font-weight:600;min-width:100px;max-width:19em}tr:last-child td{border-bottom:0}
+tr:hover td{background:color-mix(in srgb,var(--sky) 48%,transparent)}
+blockquote{background:var(--warm);color:var(--note);border-left:4px solid #e0a653;padding:15px 20px;border-radius:0 10px 10px 0;margin:1.5em 0;font-size:.95em}blockquote strong{color:inherit}blockquote p{margin:0}
+details{border:1px solid var(--line);padding:15px 20px;border-radius:12px;margin:1.25em 0}
+summary{color:var(--blue);font-weight:600}details[open] summary{margin-bottom:14px}
+.lessonfoot{border-top:1px solid var(--line);padding-top:24px;margin-top:3em;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lessonfoot .complete{color:var(--muted);font-size:.86em;display:inline-flex;align-items:center;gap:8px;padding:10px 4px}
+.complete svg{width:21px;height:21px;padding:2px;border:1.5px solid var(--muted);border-radius:50%;stroke:transparent}
+.complete[aria-pressed=true]{color:var(--success)}.complete[aria-pressed=true] svg{background:var(--success);border-color:var(--success);color:var(--bg);stroke:currentColor}
+#simulator h2{margin:1.55em 0 .7em}
+.panel{border:1px solid var(--line);border-radius:15px;background:var(--bg);margin:1.1em 0;overflow:hidden}
+.panelTop{background:var(--panel);border-bottom:1px solid var(--line);padding:11px 20px;font-size:14px;display:flex;gap:10px;align-items:center;color:var(--muted)}
+.panelTop i{display:inline-block;background:#9cb5dd;width:8px;height:8px;border-radius:50%;box-shadow:14px 0 #b1c6e0,28px 0 #c5d6e9;margin-right:33px}
+.reset{display:flex;gap:6px;align-items:center;margin-left:auto;font-weight:650;color:var(--blue)}
+.sheet{padding:20px 24px}
+.type{font-size:clamp(20px,2vw,27px);letter-spacing:.02em;color:var(--ink);padding:4px 0 14px}
+.type b{font-weight:600}.cursor{display:inline-block;height:1.13em;margin:0 2px -0.16em;background:var(--blue);width:2px}.ghost{color:var(--muted);font-weight:400}
+.caption,.footnote{font-size:.86em;line-height:1.75;color:var(--muted)}
+.sheet .caption{margin:.85em 0 0}
+#routes a{display:grid;grid-template-columns:1fr 1.8fr 20px;gap:18px;border-bottom:1px solid var(--line);align-items:center;text-decoration:none;font-size:.95em;padding:17px 5px}
+#routes a span{color:var(--muted);font-size:.92em}
+#routes a:hover strong{color:var(--blue)}
+.checklist{background:var(--panel);padding:16px 20px;border-radius:13px;margin:22px 0}
+.checklist label{display:flex;align-items:flex-start;gap:11px;padding:6px 0;font-size:.93em;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;flex:none;margin:5px 0;accent-color:var(--blue)}
+input:checked+span{color:var(--muted);text-decoration:line-through}
+.diagram{background:var(--sky);padding:23px;text-align:center}
+.node{display:inline-flex;padding:11px 16px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font-size:15px;font-weight:650;color:var(--ink);min-width:135px;justify-content:center}
+.node[aria-pressed=true],.choice[aria-pressed=true]{border-color:var(--blue);background:var(--tint);color:var(--blue)}
+.connector{height:35px;margin:auto;display:block;width:min(265px,75%);color:var(--muted)}
+.diagram .row{justify-content:center;gap:14px}
+.diagram .caption{margin:12px 0 0}
+.sheet>p{margin:6px 0;font-size:.96em}
+.field{border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:var(--bg);color:var(--ink);font-size:15px;min-width:0}
+#catalog .field:first-child{flex:1}
+.path{display:block;font-size:14px;word-break:break-word;overflow-wrap:anywhere;text-align:left;color:var(--body)}
+.fileitem{display:flex;width:100%;align-items:center;justify-content:space-between;gap:15px;padding:12px 4px;border-bottom:1px solid var(--line)}
+.fileitem:hover .path{color:var(--blue)}.fileitem svg{color:var(--muted)}
+#listing{max-height:420px;overflow-y:auto;overscroll-behavior:contain}
+#diagnose .row,#trace .row{gap:6px}.choice{border:1px solid var(--line);padding:8px 11px;border-radius:8px;color:var(--body);font-size:15px;background:var(--panel)}
+#trace .stepTitle{font-size:.84em;color:var(--blue);font-weight:600}
+#trace h3{margin-top:.6em}#trace .sheet{min-height:198px}
+#trace .toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:12px 20px}
+#redgreen .panelTop{background:var(--panel);color:var(--ink)}
+#redgreen pre{color:var(--error)}#redgreen .pass pre{color:var(--success)}
+.phase{display:grid;grid-template-columns:30px 1fr auto;align-items:start;border-bottom:1px solid var(--line);padding:16px 0;gap:12px}
+.phase .num{border-radius:50%;display:grid;place-items:center;width:28px;height:28px;background:var(--panel);font-size:14px}
+.phase p{margin:2px 0;color:var(--muted);font-size:.92em}.phase small{color:var(--muted);font-weight:650}
+.phase:first-child small{color:var(--success)}.phase:nth-child(2) small{color:var(--error)}
+dialog{width:min(625px,calc(100% - 30px));border:1px solid var(--line);background:var(--bg);border-radius:16px;color:var(--body);padding:0;box-shadow:0 20px 80px #0a1e4840;margin:10vh auto auto;max-height:80dvh}
+dialog::backdrop,#shade{background:#091c3e65}
+.dialogtop,.searchbox{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.dialogtop strong{flex:1}
+#query{flex:1;min-width:0;border:0;color:var(--ink);background:none;outline:0;font-size:17px}
+#results{padding:8px;max-height:52vh;overflow-y:auto}
+#results button{display:block;width:100%;text-align:left;border-radius:8px;padding:10px 13px}
+#results button.active,#results button:hover{background:var(--tint)}
+#results button span{font-size:14px;color:var(--muted);display:block;overflow-wrap:anywhere}
+#locations{padding:6px 20px 18px;overflow-wrap:anywhere}
+#locations code{display:block;padding:12px;margin-top:16px}
+#locations .row{margin-top:10px}
+dialog .footnote{padding:12px 18px;border-top:1px solid var(--line)}
+#notice{position:fixed;bottom:25px;left:50%;transform:translate(-50%,10px);max-width:92vw;pointer-events:none;z-index:30;background:var(--ink);color:var(--bg);padding:10px 18px;font-size:14px;border-radius:10px;opacity:0;transition:.18s}
+#notice.on{opacity:1;transform:translate(-50%,0)}
+@media(min-width:1550px){:root{--sidebar:292px}#nav a{font-size:15px;min-height:40px}main{max-width:1100px}}
+@media(max-width:1100px){:root{--sidebar:234px}main{padding-inline:30px}#side{padding-inline:11px}.cover{padding:28px;grid-template-columns:1.35fr 1fr}.cover h1{font-size:39px}.welcome .row{gap:13px}.cover p{font-size:15px}.edition{font-size:12px}}
+@media(max-width:900px){:root{--sidebar:274px;--bar:56px}#side{transform:translateX(-103%);width:min(84vw,var(--sidebar));visibility:hidden}body.open #side{visibility:visible;transform:none}#shade{position:fixed;inset:0;z-index:10}.page{margin:0}.mobile{display:inline-grid}#bar{padding-inline:16px;gap:6px}.bookico{display:none}main{padding:24px 25px 60px}.cover{grid-template-columns:1.24fr 1fr}.art{max-width:340px}}
+@media(max-width:625px){html{scrollbar-gutter:auto}:root{--reading:16px}main{padding:16px 16px 45px}.print,#crumb{display:none}#bar{padding:0 10px 0 6px;gap:3px}.cover{display:block;padding:23px 21px 10px;border-radius:18px}.cover h1{font-size:clamp(34px,8vw,42px);margin:12px 0}.welcome .row{gap:15px}.welcome .btn{padding:10px 14px}.art{width:min(220px,73%);margin:1px auto 0}.cover p{margin-bottom:13px}h1{font-size:30px}h2{font-size:1.36em;margin-top:1.75em}.intro{font-size:1em}.lessonfoot .complete{width:100%}.lessonfoot .btn{max-width:calc(100% - 70px)}.lessonfoot .prev span{display:none}.sheet{padding:16px}.type{font-size:20px}.btn{padding:9px 11px}.panelTop{padding:10px 13px}#routes a{grid-template-columns:1fr 22px;gap:3px 10px}#routes a span{grid-row:2}#routes a svg{grid-column:2;grid-row:1/3}.scroll table{min-width:0;font-size:.88em}.scroll table.wide{min-width:460px}td:first-child{min-width:75px;max-width:145px}td,th{padding:10px}.scroll td code{font-size:.93em}.diagram{padding:16px 8px}.node{min-width:0;font-size:13px;padding:10px 8px}.diagram .row{gap:8px}.connector{width:min(185px,65%)}#catalog .field{width:100%;flex:auto!important}#nav a{min-height:42px}pre{padding:13px 14px}.jump{gap:6px 12px}.chlabel{margin-top:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media print{@page{margin:16mm}body{background:white!important;--bg:white;--ink:#101c30;--body:#192943;--muted:#3c4c63;--blue:#154daf;--line:#ccd3de;--panel:#f4f6fa;--sky:#f0f4fb;--tint:#eef5ff;--note:#6a4500;--warm:#fffaf0;--reading:10.5pt}.page{margin:0}main{padding:0;max-width:none}#bar,#side,.lessonfoot,#palette,#notice,#shade,.jump,.snip button,.btn,.iconbtn,#catalog,#simulator,#routes,.welcome .row{display:none!important}main article[hidden],main article{display:block!important;break-before:page}#home{break-before:auto}.cover{display:grid;grid-template-columns:1.4fr 1fr}.art{width:100%}h2,h3{break-after:avoid}.panel,tr,pre,.snip{break-inside:avoid}.scroll{overflow:visible}.scroll table.wide{min-width:0}pre,.snip,.snip header{background:white;color:black}.snip{border:1px solid #aaa}.snip header{padding-bottom:0}.cover h1{font-size:28pt}summary{color:var(--ink)}}
+</style>
+</head>
+<body>
+<a href="#main" class="skip">跳到正文</a>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h12"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H3v13h2"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+<symbol id="i-print" viewBox="0 0 24 24"><path d="M6 8V3h12v5M5 17H2V8h20v9h-3M6 13h12v8H6zM17 11h1"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M2 5q5-3 10 0 5-3 10 0v15q-5-3-10 0-5-3-10 0zM12 5v15"/></symbol>
+</defs></svg>
+<aside id="side" aria-label="本书目录">
+<a class="brand" href="#home"><img width="40" height="40" alt="" src="data:image/png;base64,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"><span>提示万物<small>Promptverse</small></span></a>
+<button id="find" class="find"><svg class="icon"><use href="#i-search"/></svg>搜索手册与文件<kbd>/</kbd></button>
+<nav id="nav" aria-label="章节">
+<div class="group">从这里开始</div>
+<a href="#home"><span class="ord">01</span>阅读起点<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#setup"><span class="ord">02</span>打开正确的工程<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#build"><span class="ord">03</span>跑通第一条测试<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#language"><span class="ord">04</span>读懂常见 C#<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+
+<div class="group">走进代码</div>
+<a href="#map"><span class="ord">05</span>项目地图<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#journey"><span class="ord">06</span>跟踪一次补全<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#coordinator"><span class="ord">07</span>拆开协调器<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#settings"><span class="ord">08</span>界面和设置<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#engines"><span class="ord">09</span>模型与上下文<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#safety"><span class="ord">10</span>安全与失败现场<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+
+<div class="group">亲手练习</div>
+<a href="#testing"><span class="ord">11</span>测试与断点<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#practice"><span class="ord">12</span>第一次改动<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#cline"><span class="ord">13</span>和 Cline 合作<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#git"><span class="ord">14</span>Git 与回退<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+
+<div class="group">长期维护</div>
+<a href="#trouble"><span class="ord">15</span>按现象排错<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#future"><span class="ord">16</span>接下来的路线<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+<a href="#words"><span class="ord">17</span>术语和资料<span class="done"><svg class="icon"><use href="#i-check"/></svg></span></a>
+</nav>
+<div class="progress"><div><span id="progressLabel">阅读进度</span><button id="resume">接着读</button></div><progress id="read" value="0" max="17" aria-label="阅读进度"></progress></div>
+</aside>
+<div id="shade" hidden></div>
+<div class="page">
+<header id="bar"><button class="iconbtn mobile" id="menu" aria-label="显示或隐藏章节目录" aria-expanded="false" aria-controls="side"><svg class="icon"><use href="#i-menu"/></svg></button><svg class="icon bookico"><use href="#i-book"/></svg><span class="bookname">开发接手手册</span><span id="crumb"></span><div class="gap"></div>
+<button class="iconbtn mobile" id="mobileSearch" aria-label="搜索手册"><svg class="icon"><use href="#i-search"/></svg></button>
+<button class="iconbtn" id="size" title="调节正文字号" aria-label="调节正文字号">Aa</button>
+<button class="iconbtn" id="mode" title="切换亮色或深色" aria-label="切换亮色或深色"><svg class="icon"><use href="#i-moon"/></svg></button>
+<button class="iconbtn print" id="print" aria-label="打印或另存全书为 PDF" title="打印全书"><svg class="icon"><use href="#i-print"/></svg></button>
+<div id="line"></div></header>
+<main id="main" tabindex="-1">
+<noscript><p>浏览器未启用脚本，可以向下阅读全部章节。搜索、模拟和进度记录需要启用本地 JavaScript。</p></noscript>
+
+<article id="home" data-label="阅读起点" data-title="从一次 Tab，读懂提示万物">
+<div class="cover">
+<div class="welcome"><div class="edition"><span></span>Windows 开发入门　/　Beta.3 交接版</div>
+<h1>从一次 <span>Tab</span><br>读懂提示万物</h1><p>从光标旁的灰字出发，在 VS Code 里读懂代码、跑通测试，完成你的第一次提交。</p>
+<div class="row"><a class="btn primary" href="#setup" id="start">开始第一课<svg class="icon"><use href="#i-arrow"/></svg></a><a href="#map" class="textlink">打开项目地图</a></div></div>
+<svg class="art" viewBox="0 0 370 316" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="白猫坐在蓝色 Tab 键帽上，身后是输入提示的编辑器插画">
+<defs><pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M0 0H20M0 0V20" fill="none" stroke="#7caaf7" stroke-width="1" opacity=".28"/></pattern>
+<linearGradient id="key" x1="0" y1="0" x2="0.2" y2="1"><stop stop-color="#779eff"/><stop offset="1" stop-color="#4b7ef0"/></linearGradient></defs>
+<path fill="url(#grid)" d="M30 31H360V289H30z"/>
+<g stroke="#31559e" stroke-linejoin="round" stroke-linecap="round">
+<g transform="rotate(8 226 115)" stroke-width="2.2">
+<rect x="81" y="45" width="232" height="146" rx="11" fill="#b4ceff"/><rect x="76" y="39" width="232" height="145" rx="11" fill="#fff"/><path d="M77 66H307"/><g fill="#81a8fb" stroke="none"><circle cx="91" cy="53" r="3.2"/><circle cx="102" cy="53" r="3.2"/><circle cx="113" cy="53" r="3.2"/></g>
+<path d="M95 87H151 M95 103H132 M95 119H180" stroke="#b6cef8" stroke-width="6"/>
+<path d="M242 88H281 M242 105H265 M248 122H289" stroke="#dee9ff" stroke-width="6"/>
+</g>
+<ellipse cx="200" cy="267" rx="139" ry="19" fill="#9fbfff" opacity=".42" stroke="none"/>
+<g stroke="#1c396d" stroke-width="3.4">
+<path d="M254 226Q321 230 321 192C321 162 344 166 345 187Q351 240 279 249" fill="#fffdf7"/>
+<path d="M320 194Q334 201 345 194" fill="none" stroke="#cad7e8" stroke-width="4"/>
+<path d="M116 119Q109 75 119 52Q138 53 163 79Q186 71 210 75Q236 49 249 51Q259 64 256 111Q282 141 257 172Q279 196 283 222L97 225Q89 196 119 170Q94 151 116 119Z" fill="#fffdf7"/>
+<path d="M122 92Q120 73 124 65L148 83Q132 85 122 92M224 82L244 63Q249 78 245 95Q236 86 224 82" fill="#ffb9a4" stroke="none"/>
+<path d="M136 94Q151 84 163 84M217 85Q229 88 237 95" stroke="#ced9ea" stroke-width="3" fill="none"/>
+<ellipse cx="152" cy="125" rx="8" ry="11" fill="#183565"/><ellipse cx="218" cy="121" rx="8" ry="11" fill="#183565"/>
+<g fill="#fff" stroke="none"><circle cx="154" cy="121" r="3"/><circle cx="220" cy="117" r="3"/></g>
+<path d="M180 134L190 133L186 139Z" fill="#203c6c"/><path d="M186 138Q184 150 173 142M186 138Q191 149 199 140M125 133L89 128M123 144L94 149M244 128L278 119M246 139L282 142" fill="none" stroke-width="2.6"/>
+<g stroke="none" fill="#ffbfae"><ellipse cx="139" cy="142" rx="10" ry="5"/><ellipse cx="229" cy="138" rx="10" ry="5"/></g>
+<g transform="rotate(-6 170 217)"><path d="M54 221L81 186Q85 178 96 178H260Q271 178 275 187L300 224V250Q300 262 289 262H62Q51 262 51 251V230Z" fill="#3564cf"/>
+<path d="M53 229L75 194L92 206L80 244M297 225L268 194L257 204L276 242" stroke="#254f9f" fill="#3057b5"/>
+<rect x="73" y="173" width="207" height="64" rx="17" fill="url(#key)"/><path d="M87 181H259" stroke="#a4c5ff" stroke-width="3"/>
+<text x="163" y="218" font-family="Segoe UI,Arial,sans-serif" font-size="36" font-weight="700" stroke="none" fill="white">Tab</text>
+<path stroke="white" stroke-width="4" d="M108 204H140L130 195M130 213L140 204M148 192V216" fill="none"/></g>
+<path d="M117 163Q85 171 96 190Q106 205 129 192Q141 183 128 171M235 161Q212 171 226 184Q235 191 253 181Q266 169 253 160" fill="#fffdf7"/>
+<path d="M107 193L106 187M119 193L117 187M235 184L233 178M246 181L243 176" stroke-width="2" fill="none"/>
+</g>
+<g fill="#ffca5d" stroke-width="2.4"><path d="M55 79Q56 98 74 100Q56 102 54 119Q50 103 34 101Q53 98 55 79Z"/><path d="M305 24Q306 36 318 37Q307 40 306 51Q302 39 292 38Q303 36 305 24Z"/></g>
+<path d="M27 200L45 207M45 181L59 194M300 276L315 289M316 261L339 265" stroke-width="4" stroke="#6c96ee"/>
+</g></svg>
+</div>
+<div id="simulator"></div>
+<h2>选一条适合你的路线</h2>
+<div id="routes"></div>
+<h2>先确认你接到的是什么</h2>
+<p>Promptverse 是 Windows 上的一个托盘应用。它在光标旁画出还没有写进去的灰字。只有用户决定采纳，并且目标与内容仍满足条件，程序才应该把文字交给原应用。</p>
+<table>
+<thead>
+<tr>
+<th>你看到的名字</th>
+<th>它表示什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Promptverse · 提示万物</td>
+<td>项目和产品名称。</td>
+</tr>
+<tr>
+<td>Cotabby</td>
+<td>保留的内部名字。<code>Cotabby.sln</code>、命名空间、编译后的 <code>Cotabby.exe</code> 和数据目录都会出现它。不要全局替换。</td>
+</tr>
+<tr>
+<td>Beta.2</td>
+<td>已公开的预发布版本，标签 <code>v0.7.0-beta.2</code>。</td>
+</tr>
+<tr>
+<td>Beta.3 · Q</td>
+<td>本次交接的开发快照。源码提交 <code>e549d12</code>，工程版本仍是 Beta.2。第二阶段未过验。</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>先用虚构材料。</strong> 当前候选仍会漏判部分需要保护的输入框。今天的入门路线不需要打开软件，也不需要输入密钥、下载模型或接触真实剪贴板。</p>
+</blockquote>
+<h2>怎样使用这本手册</h2>
+<p>每章底部有“读完这一章”。阅读进度、字号和配色只尝试保存在本机浏览器中，浏览器限制本地存储、移动文件或换设备后，记录可能不保留。左侧按章节跳转，按 <code>/</code> 搜索项目文件或术语。点击带下划线的文件名可以查看完整路径，再复制到 VS Code 的 <code>Ctrl + P</code>。网页里出现的命令都要由你自己决定是否在终端执行。</p>
+<p>这份手册可以断网阅读。源码定位按交接时的项目快照编排，今后有重命名时以你打开的分支为准。文末列出的官方资料需要联网。</p>
+</article>
+
+<article id="setup" data-label="打开正确的工程" data-title="先找到项目的正门">
+<div class="chlabel">第 2 章　 /　 从这里开始</div>
+<h1>先找到项目的正门</h1>
+<p class="intro">这一章只做三件事。打开正确的文件夹，确认分支，找到第一段看得懂的 C#。</p>
+
+<h2>第一步，打开含有解决方案的那一层</h2>
+<p>如果你正从仓库的 <code>docs</code> 文件夹阅读本页，在资源管理器按 <code>Alt + ↑</code> 回到上一级。你应该能同时看到 <code>Cotabby.sln</code>、<code>src</code>、<code>tests</code> 和 <code>tools</code>。把这个文件夹叫作<strong>仓库根目录</strong>。</p>
+<ol>
+<li>打开 Visual Studio Code。按 <code>Ctrl + K</code> 后松开，再按 <code>Ctrl + O</code>，或点「文件 → 打开文件夹」。</li>
+<li>选中刚才这一层。不要只打开 <code>src</code>，也不要选包含一堆工作树的父目录。</li>
+<li>如果弹出工作区信任提示，先确认是你自己的项目副本。来源不明时保留受限模式。信任工作区可能允许任务和扩展执行代码。</li>
+<li>左侧资源管理器顶层应该看到那四个入口。以后换电脑可看<a href="#git">从 GitHub 克隆</a>。</li>
+</ol>
+<h2>第二步，检查本机工具</h2>
+<p>在「终端 → 新建终端」新开一个 <strong>PowerShell</strong>。若提示符开头是 <code>PS</code>，就可以用下面的命令。复制代码块时不要额外输入任何行首的提示符。</p>
+<pre><code class="language-powershell">Get-Location
+Test-Path -LiteralPath .\Cotabby.sln
+git status --short --branch
+git log -3 --oneline --decorate
+dotnet --version
+$PSVersionTable.PSVersion
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>观察结果</th>
+<th>下一步</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Test-Path</code> 返回 True</td>
+<td>目录正确。若为 False，用「文件 → 打开文件夹」重新选择。</td>
+</tr>
+<tr>
+<td>分支名含 <code>Si-Ye/Promptverse提示万物</code></td>
+<td>这是本次交接分支。若已建自己的练习分支，检查日志里是否能追溯到 <code>e549d12</code>。</td>
+</tr>
+<tr>
+<td>出现 <code>M</code>、<code>A</code>、<code>??</code></td>
+<td>还有修改、新增或未跟踪文件。先看差异，别点丢弃。</td>
+</tr>
+<tr>
+<td><code>dotnet --version</code> 为 <code>10.0.404</code></td>
+<td>与交接时一致。项目允许同一 10.0 系列里满足策略的较新 SDK。</td>
+</tr>
+<tr>
+<td>PowerShell 主版本为 7</td>
+<td>适合运行本项目脚本。旧版 Windows PowerShell 与 <code>pwsh</code> 可以同时存在。</td>
+</tr>
+</tbody>
+</table>
+<p>命令找不到时，先用 <code>Get-Command git,dotnet,pwsh</code> 定位缺哪一项。可从 <a href="https://git-scm.com/downloads/win">Git</a>、<a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 SDK</a> 和 <a href="https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows">PowerShell</a> 官方入口安装。开发要 SDK，只有运行时不能编译。装完重新打开终端，并复查输出。</p>
+<h2>第三步，让 VS Code 能带你读代码</h2>
+<p>按 <code>Ctrl + Shift + X</code>，分别核对扩展标识。没有就从官方扩展页了解并按需安装。打开本手册不要求安装任何扩展。</p>
+<table>
+<thead>
+<tr>
+<th>扩展</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp">C# · ms-dotnettools.csharp</a></td>
+<td>转到定义、引用、错误提示和 C# 调试。</td>
+</tr>
+<tr>
+<td><a href="https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csdevkit">C# Dev Kit · ms-dotnettools.csdevkit</a></td>
+<td>解决方案视图和测试资源管理器。先看使用条款。只用命令行也能完成练习。</td>
+</tr>
+<tr>
+<td><a href="https://marketplace.visualstudio.com/items?itemName=saoudrizwan.claude-dev">Cline · saoudrizwan.claude-dev</a></td>
+<td>对话、读代码和协助修改。第一天先保持手动审批，参见 <a href="#cline">Cline 这一章</a>。</td>
+</tr>
+</tbody>
+</table>
+<p>按 <code>Ctrl + P</code>，粘贴下面路径并回车。</p>
+<pre><code class="language-text">src/Cotabby.Core/Support/Output/SuggestionLengthPolicy.cs
+</code></pre>
+<p>按 <code>Ctrl + F</code>，搜索 <code>Trimmed(</code>。试着找出三个东西，输入文字 <code>text</code>、上限 <code>maximum</code>、返回的字符串。看不懂内部实现很正常。现在按 <code>Ctrl + P</code> 打开 <code>SuggestionLengthPolicyTests.cs</code>，你会看到别人怎样给它出题。</p>
+<h2>这几个键最常用</h2>
+<table>
+<thead>
+<tr>
+<th>快捷键</th>
+<th>用它解决的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl + P</td>
+<td>我知道大概的文件名，它在哪？</td>
+</tr>
+<tr>
+<td>Ctrl + Shift + F</td>
+<td>哪些地方出现了这个方法或这段提示？</td>
+</tr>
+<tr>
+<td>F12 / Alt + ←</td>
+<td>去看定义，再退回刚才的位置。</td>
+</tr>
+<tr>
+<td>Shift + F12</td>
+<td>哪些地方在调用它？</td>
+</tr>
+<tr>
+<td>Ctrl + Shift + P</td>
+<td>找不到菜单时按名称搜索命令。</td>
+</tr>
+<tr>
+<td>Ctrl + Shift + G</td>
+<td>查看这次究竟改了哪些文件。</td>
+</tr>
+</tbody>
+</table>
+<p>若 F12 没反应，先做下一章的依赖还原。等待 C# 服务加载完，在「查看 → 输出」查看 C# 通道。用全局文本搜索仍能继续跟读。</p>
+</article>
+
+<article id="build" data-label="跑通第一条测试" data-title="亲手让第一组测试变绿">
+<div class="chlabel">第 3 章　 /　 从这里开始</div>
+<h1>亲手让第一组测试变绿</h1>
+<p class="intro">先证明电脑能编译项目，再去改代码。只运行 Core 的长度测试，不会启动托盘、接管键盘或下载语言模型。</p>
+
+<h2>理解四条命令</h2>
+<p>把 <code>.sln</code> 想成一次课程的项目清单，<code>.csproj</code> 是其中一门课的材料清单。还原依赖会取回别人写好的库。构建会把 C# 编译成能运行的程序集。测试会调用这些程序集，比较实际结果与预期。运行应用则会真正启动程序，这一步可以留到以后。</p>
+<div class="checklist" data-list="build"></div>
+<h2>1　还原依赖</h2>
+<p>在根目录开一个新 PowerShell 终端，用以下命令关闭本次终端不需要的正文调试和真实剪贴板测试，再加载依赖。第一次还原可能需要网络和磁盘空间。</p>
+<pre><code class="language-powershell">$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+$env:COTABBY_DEBUG_LOG = '0'
+$env:COTABBY_CLIPBOARD_TEST = '0'
+dotnet restore Cotabby.sln --configfile tools/packaging/NuGet.config
+</code></pre>
+<p>看到“已还原”或“所有项目均是最新的”就继续。这一步的下载对象是 NuGet 包。项目的词典有随源码提供的资源，语言模型另行管理。</p>
+<h2>2　构建全部项目</h2>
+<pre><code class="language-powershell">dotnet build Cotabby.sln -c Release --no-restore
+</code></pre>
+<p><code>-c Release</code> 选择发行构建配置，不会在 GitHub 发布任何东西。<code>--no-restore</code> 表示前面已经还原过。根目录的 <code>Directory.Build.props</code> 把编译警告当作错误，遇到一串报错先读最前面的根因。</p>
+<h2>3　只运行长度策略测试</h2>
+<pre><code class="language-powershell">dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-build --no-restore --filter 'FullyQualifiedName~SuggestionLengthPolicyTests'
+</code></pre>
+<p>在交接快照中，这条筛选命中了 <strong>15 项测试，失败 0 项</strong>。未来增加用例后数量可以变化。先看有没有匹配，再看通过、失败、跳过数。如果终端显示没有匹配的测试，不能把它记成成功。</p>
+<ul>
+<li><code>--filter</code> 决定选哪些测试。这里匹配完整测试名里含有 <code>SuggestionLengthPolicyTests</code> 的用例。</li>
+<li><code>--no-build</code> 复用上一步的编译产物。<strong>只要刚刚修改过源码，就去掉它或重新构建。</strong> 否则你可能一直在测旧程序。</li>
+<li>若更改了依赖，再做一次还原。不要混用 Debug 和 Release 的输出。</li>
+</ul>
+<h2>4　想多走一步</h2>
+<p>继续执行 Core 全组，不需要配置 API。避免同时启动第二份相同的测试。</p>
+<pre><code class="language-powershell">dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-build --no-restore
+</code></pre>
+<p>交接时 Core 共 3,317 项通过。若你只想学习第一项，这里可以停。全解决方案还包含 Windows 专用测试，先读<a href="#testing">测试边界</a>。</p>
+<blockquote>
+<p><strong>你已经走完了开发的第一个闭环。</strong> 找到工程、还原、构建、验证。接下来每次修改，只需要选对受影响的范围，重复这条路径。</p>
+</blockquote>
+</article>
+
+<article id="language" data-label="读懂常见 C#" data-title="读代码时，先找输入和输出">
+<div class="chlabel">第 4 章　 /　 从这里开始</div>
+<h1>读代码时，先找输入和输出</h1>
+<p class="intro">用这个项目真实存在的语句理解 C#。不必先学完整个语言和所有框架。</p>
+
+<h2>从一个返回字符串的方法开始</h2>
+<p>打开 <code>SuggestionLengthPolicy.cs</code>，找到下面这个签名。</p>
+<pre><code class="language-csharp">public static string Trimmed(string text, int minimum, int maximum, bool preview = false)
+</code></pre>
+<p>从中间读起。<code>Trimmed</code> 是名字，左边的 <code>string</code> 表示最终交回一段文字。括号中依次是原文、下限、上限、是否预览。<code>preview = false</code> 说明最后一项可以省略。<code>static</code> 说明你可以直接用类型名调用。<code>public</code> 表示其他可访问这个类型的代码也能调用它。</p>
+<pre><code class="language-csharp">string result = SuggestionLengthPolicy.Trimmed(&quot;周末一起去跑步&quot;, 2, 4);
+</code></pre>
+<p><code>2</code> 与 <code>4</code> 共同约束长度。原文足够短时直接返回。过长时程序会在允许范围内寻找合适的分句边界，必要时才按上限截断。下限不会把太短的文字补长。</p>
+<h2>把陌生语法翻成问题</h2>
+<table>
+<thead>
+<tr>
+<th>看见的写法</th>
+<th>先问自己</th>
+<th>本项目例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>class</code>、<code>record</code></td>
+<td>它管理行为，还是装一份数据？</td>
+<td><code>AppHost</code> 管理多个组件，<code>FocusedField</code> 描述一次焦点快照。</td>
+</tr>
+<tr>
+<td><code>interface</code></td>
+<td>谁约定能力，谁去真正执行？</td>
+<td><code>ISuggestionEngine</code> 约定生成能力，本地、端点与测试替身都能实现。</td>
+</tr>
+<tr>
+<td><code>partial class</code></td>
+<td>这个类型是不是拆成了好几个文件？</td>
+<td>一组 <code>SuggestionCoordinator.*.cs</code> 合起来仍是同一个类，共享字段。</td>
+</tr>
+<tr>
+<td><code>string?</code> 或 <code>FocusedField?</code></td>
+<td>这个结果可能不存在吗？</td>
+<td>焦点读取失败可能得到 null，后面不能直接操作。</td>
+</tr>
+<tr>
+<td><code>if (x is not null)</code></td>
+<td>下面的代码依赖什么条件？</td>
+<td>先确认快照存在，再读位置。</td>
+</tr>
+<tr>
+<td><code>with { ... }</code></td>
+<td>在原数据基础上改了哪个条件？</td>
+<td>测试常用它复制一个 record，保持其余属性不动。</td>
+</tr>
+<tr>
+<td><code>async</code>、<code>await</code></td>
+<td>等待期间，用户可能又做了什么？</td>
+<td>模型出结果前用户可能切到另一个窗口。await 不会自动保护旧焦点。</td>
+</tr>
+<tr>
+<td><code>CancellationToken</code></td>
+<td>谁可以要求这次工作结束？</td>
+<td>新输入会让旧预测失去意义。取消是协作式的，返回后仍要核对目标。</td>
+</tr>
+<tr>
+<td><code>using</code>、<code>DisposeAsync</code></td>
+<td>资源在哪里释放？</td>
+<td>模型、文件、系统钩子和定时任务都要有结束路径。</td>
+</tr>
+</tbody>
+</table>
+<h2>看到界面代码时</h2>
+<p><code>.xaml</code> 可以描述 WPF 控件的布局和外观，配套的 <code>.xaml.cs</code> 处理行为。这里也有不少界面直接用 C# 组装，例如 <code>AdvancedPane.cs</code>。如果搜索一个复选框找不到 XAML，去找界面字符串、<code>Rows.cs</code> 和具体设置页。</p>
+<p><strong>命名空间不一定等于文件夹。</strong> 例如 <code>SuggestionLengthPolicy.cs</code> 放在 Support/Output，文件开头写的是 <code>namespace Cotabby.Core.Support;</code>。导入用文件声明的名字。按 F12 去定义比猜文件夹可靠。</p>
+<h2>一个适合每天练习的方法</h2>
+<p>读 20 行就暂停。用自己的话回答“它收什么，返回什么，什么时候提前退出，谁来验证”。如果讲不出来，就先看一条测试。程序不会因为你读完了所有文件而更安全，一条明确的反例往往能让你看懂设计原因。</p>
+</article>
+
+<article id="map" data-label="项目地图" data-title="九个项目，各管什么">
+<div class="chlabel">第 5 章　 /　 走进代码</div>
+<h1>九个项目，各管什么</h1>
+<p class="intro">先沿依赖关系认清四个产品模块，再看两个测试项目和三个工具。点击图中任一模块，可以查看它的职责、入口和风险。</p>
+
+<div id="architecture"></div>
+<p>箭头从引用方指向被引用的项目，例如 Win32 引用了 Core。<strong>只看源码位置时从 App 往下读，理解业务规则时从 Core 往外读。</strong> Core 可以通过接口调用外部能力，但不需要知道具体桌面窗口怎样创建。</p>
+<h2>根目录是怎么组织的</h2>
+<table>
+<thead>
+<tr>
+<th>入口</th>
+<th>用处与修改代价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Cotabby.sln</code></td>
+<td>Visual Studio 解决方案，收录 9 个项目。打开整个根目录，方便跨项目跳转。</td>
+</tr>
+<tr>
+<td><code>global.json</code></td>
+<td>选择 .NET SDK。环境不对先核版本，别为了解决自己电脑的问题直接改全仓。</td>
+</tr>
+<tr>
+<td><code>Directory.Build.props</code></td>
+<td>统一可空引用、隐式 using、语言版本、警告策略。影响所有相应项目。</td>
+</tr>
+<tr>
+<td><code>Directory.Packages.props</code></td>
+<td>集中写 NuGet 版本。子项目说明需要哪个包，版本在这里统一选。</td>
+</tr>
+<tr>
+<td><code>src/</code>、<code>tests/</code>、<code>tools/</code></td>
+<td>产品、测试、辅助程序。想先学会写测试，优先在 tests 里读。</td>
+</tr>
+<tr>
+<td><code>docs/</code>、<code>licenses/</code></td>
+<td>图解、技术说明、授权来源。主许可在 <code>LICENSE</code>，第三方声明在 <code>THIRD_PARTY_LICENSES.md</code>。</td>
+</tr>
+<tr>
+<td><code>.github/workflows/windows-candidate.yml</code></td>
+<td>两个 Windows 架构的候选包验证流程。release 分支推送或手动触发，可能耗费运行资源。</td>
+</tr>
+<tr>
+<td><code>.gitignore</code></td>
+<td>Git 不主动跟踪哪些生成物。它不会给已经提交的文件保密，也不能限制 AI 扩展读文件。</td>
+</tr>
+<tr>
+<td><code>bin/</code>、<code>obj/</code>、<code>TestResults/</code></td>
+<td>本地编译输出、中间文件和测试结果。看见它们不必慌，先确认是否有需要保留的报告。</td>
+</tr>
+</tbody>
+</table>
+<h2>App　你点得到的部分</h2>
+<table>
+<thead>
+<tr>
+<th>子目录</th>
+<th>先看哪里</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>启动、Hosting</td>
+<td><code>App.xaml.cs</code> 处理入口与退出。<code>LaunchProfile.cs</code> 解析独立配置，<code>AppHost.cs</code> 负责装配、用设置更新组件和释放资源。</td>
+</tr>
+<tr>
+<td>UI 与 UI/Controls</td>
+<td><code>SettingsWindow.xaml</code> 是设置窗口，<code>WelcomeWindow.xaml</code> 是首次向导。<code>FontPicker.xaml</code>、<code>ShortcutEditor.cs</code> 等供多个页面复用。</td>
+</tr>
+<tr>
+<td>UI/Settings 与 Panes</td>
+<td><code>SettingsPanes.cs</code> 排列页面，<code>Rows.cs</code> 生成设置行。到 <code>WritingPane.cs</code>、<code>EnginePane.cs</code>、<code>AppearancePane.cs</code> 等找具体功能。</td>
+</tr>
+<tr>
+<td>Settings 与 Localization</td>
+<td><code>AppSettings.cs</code> 同时包含设置模型和 SettingsStore。<code>UiText.cs</code> 和 <code>ChineseStrings.cs</code> 负责界面文字。</td>
+</tr>
+<tr>
+<td>Overlay 与 Tray</td>
+<td><code>GhostOverlayWindow.xaml.cs</code> 真正画字，<code>WpfGlyphMeasurer.cs</code> 量字宽，<code>TrayController.cs</code> 管理托盘。</td>
+</tr>
+<tr>
+<td>Inline、Macros、Emoji</td>
+<td><code>InlineCaptureController.cs</code>、<code>MacroController.cs</code>、<code>EmojiPickerController.cs</code> 各自处理一条交互路径。改快捷键要考虑其他路径会不会也响应。</td>
+</tr>
+</tbody>
+</table>
+<h2>Core　哪些规则应该成立</h2>
+<table>
+<thead>
+<tr>
+<th>子目录</th>
+<th>管什么</th>
+<th>建议入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Focus</td>
+<td>焦点快照、保护、能力、诊断</td>
+<td><code>FocusedField.cs</code>、<code>SecureFieldDetector.cs</code>、<code>InputDiagnostics.cs</code></td>
+</tr>
+<tr>
+<td>Input、Insertion</td>
+<td>处理按键、输入法状态、暂扣与写回契约</td>
+<td><code>ImeCompositionTracker.cs</code>、<code>KeyHold.cs</code>、<code>ITextInserter.cs</code></td>
+</tr>
+<tr>
+<td>Suggestions</td>
+<td>何时请求、怎样更新、如何采纳</td>
+<td><code>SuggestionCoordinator.cs</code>、<code>SuggestionSession.cs</code>、<code>AcceptanceChunker.cs</code></td>
+</tr>
+<tr>
+<td>Context</td>
+<td>应用、屏幕和剪贴板上下文的筛选</td>
+<td><code>ScreenContextSource.cs</code>、<code>ClipboardContextSource.cs</code>、<code>PromptContextSanitizer.cs</code></td>
+</tr>
+<tr>
+<td>History</td>
+<td>本地记录、清洗、存储、常用句</td>
+<td><code>TypingHistoryStore.cs</code>、<code>TypingHistoryScrubber.cs</code>、<code>TypingHistoryVault.cs</code></td>
+</tr>
+<tr>
+<td>Support</td>
+<td>通用规则与原子写文件</td>
+<td><code>SettingsValues.cs</code>、<code>AtomicFile.cs</code></td>
+</tr>
+<tr>
+<td>Support/Prompting、Request</td>
+<td>预算、稳定切分、上下文位置与防抖</td>
+<td><code>PromptTokenBudget.cs</code>、<code>CaretWordContext.cs</code>、<code>DebouncePolicy.cs</code></td>
+</tr>
+<tr>
+<td>Support/Output、Text</td>
+<td>长度、标点、重复、Unicode 文字单元</td>
+<td><code>SuggestionLengthPolicy.cs</code>、<code>CompletionSeamGuard.cs</code>、<code>Graphemes.cs</code></td>
+</tr>
+<tr>
+<td>Support/Runtime、Session</td>
+<td>解码停止、词元修复和已拒绝建议</td>
+<td><code>DecodeStopPolicy.cs</code>、<code>TokenHealingPlan.cs</code>、<code>SuggestionDismissalMemory.cs</code></td>
+</tr>
+<tr>
+<td>Overlay、Overlay/Font</td>
+<td>行内与卡片布局、缩放、字体匹配</td>
+<td><code>GhostRowLayout.cs</code>、<code>GhostCardPlacement.cs</code>、<code>HostZoomLadder.cs</code></td>
+</tr>
+<tr>
+<td>Models、Metrics</td>
+<td>模型目录与统计</td>
+<td><code>ModelCatalog.cs</code>、<code>RequestLog.cs</code>、<code>SystemMetricsStore.cs</code></td>
+</tr>
+<tr>
+<td>Spelling、Resources</td>
+<td>单词提取、纠错决策和词典资源</td>
+<td><code>TypoGate.cs</code>、<code>SymSpellCorrector.cs</code>。资源包含许可说明，不能按缓存处理。</td>
+</tr>
+<tr>
+<td>Emoji、Macros</td>
+<td>表情检索、宏与计算</td>
+<td><code>EmojiMatcher.cs</code>、<code>MacroEngine.cs</code>、<code>ArithmeticEvaluator.cs</code></td>
+</tr>
+</tbody>
+</table>
+<h2>Inference　两种生成方式</h2>
+<p>本地路径从 <code>LlamaSuggestionEngine.cs</code> 到 <code>LlamaRuntimeManager.cs</code>、<code>LlamaRuntimeCore.cs</code>。<code>ModelDownloader.cs</code> 负责下载，<code>PromptWindow.cs</code>、<code>MemoryPrefix.cs</code>、<code>PartialStateCheckpoint.cs</code> 分别涉及输入窗口和状态复用。远程实现集中在 OpenAICompatible 子目录。模型目录里有模型介绍，并不代表仓库里包含 GGUF 权重。</p>
+<h2>Win32　与 Windows 打交道的部分</h2>
+<table>
+<thead>
+<tr>
+<th>子目录</th>
+<th>入口与边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Focus、Input</td>
+<td><code>UiaFocusTracker.cs</code> 观察控件，<code>NativeEdit.cs</code> 处理标准编辑框，<code>ImeState.cs</code> 提供输入法信息，<code>KeyboardHook.cs</code> 与 <code>HookRouter.cs</code> 处理输入。</td>
+</tr>
+<tr>
+<td>Insertion、Clipboard</td>
+<td><code>ForegroundTarget.cs</code> 核实目标，<code>SendInputTextInserter.cs</code> 写入，<code>ClipboardSwap.cs</code> 与 <code>ClipboardFormatPolicy.cs</code> 处理剪贴板交换。</td>
+</tr>
+<tr>
+<td>Interop、Visual</td>
+<td><code>NativeMethods.cs</code> 声明系统接口，<code>WindowsScreenTextReader.cs</code> 处理屏幕文字。避免在真机调试中采集个人内容。</td>
+</tr>
+<tr>
+<td>Security、Power</td>
+<td><code>DpapiOpenAICompatibleCredentialStore.cs</code> 和 <code>DpapiTypingHistoryKeyStore.cs</code> 管本机受保护数据。<code>BatterySaverMonitor.cs</code> 处理节电变化。</td>
+</tr>
+<tr>
+<td>Spelling、Text、Diagnostics</td>
+<td><code>WindowsSpellChecker.cs</code>、<code>IcuWordBreaker.cs</code>、<code>SystemMetricsSampler.cs</code> 把 Windows 能力接到业务逻辑。</td>
+</tr>
+</tbody>
+</table>
+<h2>测试与小工具</h2>
+<ul>
+<li><code>Cotabby.Core.Tests</code> 引用 Core 和 Inference。文件夹与核心模块大致对应。适合从纯函数测试开始。</li>
+<li><code>Cotabby.Inference.Tests</code> 引用了四个产品项目，还测 Windows、WPF 和设置。不要只凭名字以为它只测模型。</li>
+<li><code>Cotabby.Tools.CoordinatorSmoke</code> 引用 Core 和 Inference，用模拟输入驱动真实模型。<code>Cotabby.Tools.InferenceSmoke</code> 测生成路径，缺模型时可能下载。</li>
+<li><code>Cotabby.Tools.AppSmoke</code> 是独立的系统级工具，能打开记事本、改变焦点和模拟输入。<strong>不要把它当成新手示例启动。</strong></li>
+<li><code>tools/packaging</code> 放版本识别、文档检查、原生库、NSIS 安装和包验证。发布之前才需要研究这一组。</li>
+</ul>
+<h2>搜索完整文件清单</h2>
+<p>下面收录本次交接的 Git 文件路径。可以输入 <code>焦点</code>、<code>采纳</code>、<code>设置</code> 或文件名。复制路径后在 VS Code 按 <code>Ctrl + P</code> 粘贴。源码路径按本页在 docs 目录中计算，单独下载手册也能搜索和复制。</p>
+<div id="catalog"></div></article>
+
+<article id="journey" data-label="跟踪一次补全" data-title="一个按键怎样走到灰字">
+<div class="chlabel">第 6 章　 /　 走进代码</div>
+<h1>一个按键怎样走到灰字</h1>
+<p class="intro">用“周末一起”作为虚构输入。先分清宿主、补全程序和模型，再跟踪一次成功与一次取消。</p>
+
+<h2>三个角色</h2>
+<p>宿主是你实际打字的应用，比如记事本。Promptverse 观察当前的输入目标、画出建议并处理采纳。模型只负责生成候选文字。模型返回“去公园”时，记事本里可能仍只有“周末一起”。</p>
+<div id="trace"></div>
+<h2>从启动看对象怎样接起来</h2>
+<ol>
+<li>打开 <code>App.xaml.cs</code>，找到 <code>OnStartup</code> 和 <code>OnExit</code>。看命令行参数如何决定使用哪一份配置，什么时候程序提前结束。</li>
+<li>进入 <code>AppHost.cs</code> 的构造函数。先搜索 <code>new InputDiagnostics</code>、<code>new UiaFocusTracker</code>、<code>new SuggestionCoordinator</code>。想象把多个线头接到同一块板上。</li>
+<li>再看 <code>ApplySettings</code>。某个复选框变化，需要有代码把新值交给执行组件。只修改控件外观并不能改变功能。</li>
+<li>最后看 <code>DisposeAsync</code>。键盘钩子、模型资源和未完成任务都需要结束。关闭窗口不一定意味着托盘进程退出。</li>
+</ol>
+<h2>读一次完整事件</h2>
+<table>
+<thead>
+<tr>
+<th>时刻</th>
+<th>谁负责</th>
+<th>你要核对什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>按下按键</td>
+<td><code>KeyboardHook.cs</code> → <code>HookRouter.cs</code> → <code>SuggestionCoordinator.Input.cs</code></td>
+<td>系统事件可能比宿主更新正文更早。不要在按键线程同步等模型。</td>
+</tr>
+<tr>
+<td>拼音上屏</td>
+<td><code>ImeCompositionTracker.cs</code> 与 <code>SuggestionCoordinator.ImeCaret.cs</code></td>
+<td>拼音候选仍在组词时，用户还没有确定最终文字。</td>
+</tr>
+<tr>
+<td>等待停顿</td>
+<td><code>SuggestionCoordinator.Prediction.cs</code> 的 SchedulePrediction 与 PredictAsync</td>
+<td>新输入可取消旧任务，检查时间和目标都还适用吗？</td>
+</tr>
+<tr>
+<td>取得现场</td>
+<td><code>UiaFocusTracker.cs</code> 与 <code>FocusedField.cs</code></td>
+<td>焦点、保护状态、光标、选择范围和可见区域是否可靠？</td>
+</tr>
+<tr>
+<td>组装请求</td>
+<td><code>SuggestionRequestFactory.cs</code> 与 <code>SuggestionRequest.cs</code></td>
+<td>只有被允许的上下文才能被放进去。</td>
+</tr>
+<tr>
+<td>选择引擎</td>
+<td><code>SuggestionEngineRouter.cs</code></td>
+<td>路由到用户选择的引擎，保护本地专属信息。</td>
+</tr>
+<tr>
+<td>整理候选</td>
+<td><code>CompletionPipeline.cs</code>、<code>CompletionFinalizer.cs</code></td>
+<td>去重复、控制长度、处理词边界。候选可能被裁短或清空。</td>
+</tr>
+<tr>
+<td>画出来</td>
+<td><code>SuggestionCoordinator.Presentation.cs</code> 与 <code>GhostOverlayWindow.xaml.cs</code></td>
+<td>画面是否被遮挡？实际可见多少？还有没有位置？</td>
+</tr>
+<tr>
+<td>按 Tab</td>
+<td><code>SuggestionCoordinator.Acceptance.cs</code> 与 <code>AcceptanceChunker.cs</code></td>
+<td>按下时能看见的是什么？用户原来的输入还匹配吗？</td>
+</tr>
+<tr>
+<td>交回宿主</td>
+<td><code>ForegroundTarget.cs</code> 与 <code>SendInputTextInserter.cs</code></td>
+<td>最后一刻仍要确认目标，结果不明确时避免重复写。</td>
+</tr>
+</tbody>
+</table>
+<p>这是按职责组织的阅读顺序。焦点读取、键盘事件、渲染和模型任务会交错，不能把它当作每次都完全相同的调用栈。</p>
+<h2>反向跟踪一次取消</h2>
+<p>假设你写完一句话，马上切到另一个窗口。模型刚好返回了结果。现在问三个问题。</p>
+<ul>
+<li>请求发出时的目标与返回时的目标一样吗？</li>
+<li>用户看见灰字之后、按键之前，它是否已经被遮挡或撤回？</li>
+<li>即使最后回到同一个编辑框，中间那次离开是否使旧操作过期？</li>
+</ul>
+<p>在 <code>SuggestionCoordinatorWindowBindingTests.cs</code> 和 <code>SuggestionCoordinatorHandoffTests.cs</code> 中寻找相应的场景。读到“没有写入”的断言时，再确认原键是否也得到了正确处理。</p>
+</article>
+
+<article id="coordinator" data-label="拆开协调器" data-title="同一个类，为什么分这么多文件">
+<div class="chlabel">第 7 章　 /　 走进代码</div>
+<h1>同一个类，为什么分这么多文件</h1>
+<p class="intro">SuggestionCoordinator 的每个分文件都在回答不同的时序问题。先选一个问题，再看该文件和它使用的状态。</p>
+
+<h2>一张分工表</h2>
+<table>
+<thead>
+<tr>
+<th>分文件</th>
+<th>主要问题</th>
+<th>搜索词</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SuggestionCoordinator.cs</code></td>
+<td>哪些组件要协作，哪些状态跨文件共享？</td>
+<td><code>_offer</code>、<code>_ownership</code>、<code>_session</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.Input.cs</code></td>
+<td>焦点变了或按键到了，工作交给谁？</td>
+<td><code>OnFocusChanged</code>、<code>OnKeyEvent</code>、<code>HandleEvent</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.ImeCaret.cs</code></td>
+<td>怎样把组词中的状态和真正上屏区别开？</td>
+<td><code>ObserveIme</code>、<code>ReadCommittedCaretAsync</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.Prediction.cs</code></td>
+<td>何时能请求，何时丢弃迟到结果？</td>
+<td><code>ReadyFieldAsync</code>、<code>GenerateForAsync</code>、<code>DeliverAsync</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.ModelReady.cs</code></td>
+<td>模型加载完成后，之前的输入还有效吗？</td>
+<td><code>DeferUntilModelReady</code>、<code>MayResume</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.Streaming.cs</code></td>
+<td>预览有增长、收缩或冲突时怎样处理？</td>
+<td><code>QueuePartial</code>、<code>ConfirmsPreview</code>、<code>EndStream</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.Presentation.cs</code></td>
+<td>现在还能画吗，真正显示了多少？</td>
+<td><code>Present</code>、<code>DrawnPrefix</code>、<code>WatchSessionAsync</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.Acceptance.cs</code></td>
+<td>按下采纳键时该写什么，失败后怎样处理按键？</td>
+<td><code>Accept</code>、<code>ReadAcceptTargetAsync</code>、<code>InsertAcceptedAsync</code>、<code>GiveBackAcceptKey</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.Continuation.cs</code></td>
+<td>快用完本次建议时能否提前准备下一段？</td>
+<td><code>PrefetchContinuation</code>、<code>CancelPrefetch</code></td>
+</tr>
+<tr>
+<td><code>SuggestionCoordinator.ContinuationKey.cs</code></td>
+<td>等下一段时，谁负责暂时保管按键？</td>
+<td><code>QueueContinuationKey</code>、<code>ReleaseOwnership</code>、<code>ReturnContinuationKey</code></td>
+</tr>
+</tbody>
+</table>
+<h2>先看三个容易混淆的状态</h2>
+<p><strong>一次请求</strong>代表发给引擎的一次工作。<strong>一次会话</strong>管理当前展示与剩余候选。<strong>按键时可采纳的内容</strong>还受当时的可见范围、目标身份和后续撤回影响。它们不能只用一个字符串表达。</p>
+<p>例如模型最终生成“去公园散步”，窗口当时只容得下“去公园”。用户按全部采纳后，哪怕下一刻窗口变宽，也不能把刚才没看见的“散步”偷偷写进去。</p>
+<h2>线程与等待</h2>
+<ul>
+<li><strong>键盘钩子线程</strong>需要尽快处理输入，只使用允许跨线程观察的快照。这里的长时间等待会让打字卡顿。</li>
+<li><strong>UI 上下文</strong>管理界面和会话状态。WPF 控件通常应在拥有它的调度线程更新。</li>
+<li><strong>后台任务</strong>执行可能较慢的控件查询和模型生成。异步返回时，发起任务的条件可能已经不成立。</li>
+</ul>
+<p>读到 <code>await</code> 就在旁边记一句“这期间用户还能做什么”。切换焦点、继续输入、清空文本、切换模型、退出程序，都是有价值的反例。不要靠随意加大等待时间掩盖竞态。</p>
+<h2>练一次代码阅读</h2>
+<p>打开 <code>SuggestionCoordinator.Acceptance.cs</code>，在 <code>Accept</code> 中依次找 <code>Revoked</code>、<code>AcceptablePrefix</code> 和 <code>GiveBackAcceptKey</code>。先猜：预览被撤回后按 Tab，哪一段应该写进宿主？</p>
+<details><summary>展开核对答案</summary><p>旧预览不应写入。撤回分支会终止对应流并按暂扣状态处理原按键。再去看 <code>KeyHold.cs</code>，区分“没有写入建议”和“按键被吞掉”。两件事要分别验证。</p></details></article>
+
+<article id="settings" data-label="界面和设置" data-title="从一个开关找到真正的行为">
+<div class="chlabel">第 8 章　 /　 走进代码</div>
+<h1>从一个开关找到真正的行为</h1>
+<p class="intro">练习追踪“通过剪贴板粘贴长建议”。按照你在界面上看到的文字，反向找出它怎样改变写入路径。</p>
+
+<h2>先搜中文，再搜英文</h2>
+<ol>
+<li>在 VS Code 按 <code>Ctrl + Shift + F</code> 搜“通过剪贴板粘贴长建议”。找到 <code>ChineseStrings.cs</code>，看到英文键 <code>Paste long suggestions</code>。</li>
+<li>再搜英文，打开 <code>AdvancedPane.cs</code>。<code>r.Toggle</code> 描述一行开关。看它读取哪个属性、修改哪个属性。</li>
+<li>搜 <code>AllowClipboardPaste</code>。在 <code>AppSettings.cs</code> 中可以看到它的默认值为 true。</li>
+<li>去 <code>AppHost.cs</code> 的 <code>ApplySettings</code>，找到把设置传给写入器的赋值。</li>
+<li>打开 <code>SendInputTextInserter.cs</code>。现在才到了真正决定输入方式的部分。再打开 <code>ClipboardInsertionPolicyTests.cs</code>，看老配置和两个开关如何分别验证。</li>
+</ol>
+<pre><code class="language-csharp">_inserter.AllowClipboardPaste = Settings.AllowClipboardPaste;
+</code></pre>
+<p>左边是正在工作的写入组件，右边是保存的偏好。只改界面标题不会改变这里的值。只改默认值也不会自动重写所有老用户的已有配置。</p>
+<h2>分清两件事情</h2>
+<table>
+<thead>
+<tr>
+<th>设置</th>
+<th>它决定什么</th>
+<th>初始值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ClipboardContext</code></td>
+<td>生成建议时能否参考复制内容</td>
+<td>关闭</td>
+</tr>
+<tr>
+<td><code>AllowClipboardPaste</code></td>
+<td>采纳长建议时，写入器能否借用剪贴板</td>
+<td>开启</td>
+</tr>
+</tbody>
+</table>
+<p>关闭第二项以后，长单行可分批输入，多行无法走这条粘贴路径。不要用模拟回车强行完成，聊天应用可能因此直接发送。两项都要考虑原有用户升级，排查时不要用真实隐私材料。</p>
+<h2>改一个设置通常经过哪些地方</h2>
+<table>
+<thead>
+<tr>
+<th>工作</th>
+<th>找什么</th>
+<th>常见遗漏</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>定义</td>
+<td><code>AppSettings.cs</code> 中的类型、初始值、范围</td>
+<td>用户从旧版升级，配置没有这个字段。</td>
+</tr>
+<tr>
+<td>读写</td>
+<td>同一文件里的 SettingsStore、Parse、Sanitize、MigrateLegacyKeys</td>
+<td>某个值格式错了，不能把能用的其他设置都抹掉。</td>
+</tr>
+<tr>
+<td>UI</td>
+<td><code>SettingsPanes.cs</code>、具体 Pane、<code>Rows.cs</code></td>
+<td>页面没被加入、列表顺序错、预览不更新。</td>
+</tr>
+<tr>
+<td>翻译</td>
+<td><code>UiText.cs</code>、<code>ChineseStrings.cs</code>、<code>UiLabels.cs</code></td>
+<td>只改英文导致中文查不到对应键，或遗漏辅助功能名称。</td>
+</tr>
+<tr>
+<td>生效</td>
+<td><code>AppHost.cs</code> 的 Update、ApplySettings、PersistSettings</td>
+<td>状态只保存到磁盘，当前运行的组件没有收到变化。</td>
+</tr>
+<tr>
+<td>验证</td>
+<td><code>SettingsStoreTests.cs</code> 和 <code>InterfaceLanguageTests.cs</code></td>
+<td>只测了新建配置，没测旧版、重启、切语言和恢复默认。</td>
+</tr>
+</tbody>
+</table>
+<h2>再试一次，灰字位置偏了</h2>
+<p>先看 <code>GhostAlignment.cs</code>。水平和垂直限制各为 ±12，字号微调限制为 ±6，单位是随系统缩放的设备无关像素（DIP）。<code>AlignmentCard.cs</code> 负责编辑范围，单应用设置替换全局设置，只影响行内建议。<code>GhostOverlayWindow.xaml.cs</code> 负责实际画面。</p>
+<p>如果只在某个缩放下偏移，先记下应用、系统缩放、浏览器缩放、字体和出现方式。125% 缩放下 1 DIP 通常对应 1.25 个物理像素，最终落点还受像素取整影响。给所有应用硬加一个固定偏移，容易让原本正确的目标变差。</p>
+</article>
+
+<article id="engines" data-label="模型与上下文" data-title="一次请求里究竟装了什么">
+<div class="chlabel">第 9 章　 /　 走进代码</div>
+<h1>一次请求里究竟装了什么</h1>
+<p class="intro">程序可以使用本地 GGUF，也能连接兼容端点。先知道数据怎样流动，才有资格谈补全速度和质量。</p>
+
+<h2>引擎前后的共同路线</h2>
+<p><code>SuggestionRequestFactory.Build</code> 组织本次请求，结果用 <code>SuggestionRequest</code> 表示。<code>ISuggestionEngine</code> 定义了核心需要的生成能力。<code>SuggestionEngineRouter.cs</code> 依据选择把请求交给一个实现。两个实现中都要看 <code>CompletionPipeline.cs</code>，这里能找到提示构造和结果清理。</p>
+<table>
+<thead>
+<tr>
+<th>环节</th>
+<th>本地模型</th>
+<th>兼容端点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>入口</td>
+<td><code>LlamaSuggestionEngine.cs</code></td>
+<td><code>OpenAICompatibleSuggestionEngine.cs</code></td>
+</tr>
+<tr>
+<td>执行</td>
+<td><code>LlamaRuntimeManager.cs</code> 管理模型，<code>LlamaRuntimeCore.cs</code> 执行推理</td>
+<td><code>OpenAICompatibleApiClient.cs</code> 负责网络调用，连接配置另有类型</td>
+</tr>
+<tr>
+<td>资源</td>
+<td>GGUF 是模型文件。LLamaSharp 把 .NET 和原生推理能力连起来。</td>
+<td>服务地址、模型选择、网络和服务额度都可能影响请求。</td>
+</tr>
+<tr>
+<td>诊断</td>
+<td>文件存在、模型已加载、CPU 或 Vulkan、上下文复用</td>
+<td>区分认证失败、超时、模型不支持、空结果和用户取消。先用模拟响应。</td>
+</tr>
+<tr>
+<td>重要约束</td>
+<td>模型下载仍可能联网。调试日志可能暴露正文。</td>
+<td>路由器拒绝含本地专属标志或历史示例的远程请求。端点失败不会静默转成本地。</td>
+</tr>
+</tbody>
+</table>
+<h2>跟读一个隐私判断</h2>
+<p>在 <code>SuggestionEngineRouter.cs</code> 的 <code>GenerateAsync</code> 里找这一行。</p>
+<pre><code class="language-csharp">if (endpoint &amp;&amp; (request.LocalOnly || request.HistoryExamples.Count &gt; 0)) return string.Empty;
+</code></pre>
+<p>先读括号。请求被限制在本机，或者带有本机历史示例，任何一个成立都满足内部条件。这时若当前引擎已经切成端点，就返回空结果。为什么还要再检查一次？因为从组装请求到真正生成之间，用户可能刚好切换了引擎。</p>
+<p>再去 <code>CompletionPipeline.Prompt</code> 找 <code>forEndpoint</code>。它影响尾文、历史示例和屏幕材料预算。<strong>能联网不等于所有数据都允许发出。</strong> 反过来，光标前文与开启的额外上下文仍有可能出现在允许的端点请求里。</p>
+<h2>如果用户说“建议太慢”</h2>
+<p>先写下“从哪里开始计时，到哪里结束”。例如从输入法确认上屏到第一段真的可见。分开记录等待控件、等待模型、推理、过滤与显示。请求结束时间不等于用户看见第一帧的时间。</p>
+<ul>
+<li><strong>冷启动</strong>包含首次加载和初始化。<strong>热态</strong>指模型和运行库已准备好。</li>
+<li><strong>P50</strong> 是中位附近的体验。<strong>P95</strong> 更关注慢请求。要同时列出样本数、超时和空结果。</li>
+<li>分开比较相同设备、相同模型、相同输入与负载。不要用热态短句去对比另一版的首次长句。</li>
+<li><code>MemoryPrefix.cs</code> 与 <code>PartialStateCheckpoint.cs</code> 涉及复用。先证明复用与全新上下文输出一致，再讨论提速。可读 <code>LlamaRuntimeCoreModelTests.cs</code>。</li>
+</ul>
+<h2>两种 AI 要分清</h2>
+<p>Promptverse 的引擎用来续写文字，Cline 的模型帮你读写项目。它们可以有各自的服务、账号和费用规则。把 Promptverse 设成本地，不能保证 Cline 也在本地。两边都不要为了跑第一条测试而配置真实 API。</p>
+</article>
+
+<article id="safety" data-label="安全与失败现场" data-title="测试都绿了，为什么还不能发版？">
+<div class="chlabel">第 10 章　 /　 走进代码</div>
+<h1>测试都绿了，为什么还不能发版？</h1>
+<p class="intro">要区别“已有题目答对了”和“实际风险被覆盖了”。这里是交接时最重要的一章。</p>
+
+<h2>先记住三条边界</h2>
+<ol>
+<li><strong>读取前判断。</strong> 有些框根本不应该接触正文。已确认的密码、受保护、禁用、只读和不可信目标要保留保护。</li>
+<li><strong>请求前判断。</strong> 即使请求不显示，正文也可能已经进了生成路径。不能只看有没有画出灰字。</li>
+<li><strong>写入前判断。</strong> 用户采纳时只允许处理当时确实可见、仍属于原目标的内容。切换焦点、延迟结果和未确认的写入都需要保守处理。</li>
+</ol>
+<h2>Q 在哪里停下的</h2>
+<p>第一阶段的 J 候选通过指定环境的视觉验收。第二阶段的 Q 候选在焦点切换与目标身份上有进展，但设备验证、身份核验和分栏凭据的三个合成场景仍被误判为普通输入。每种各做四种组合，12 次都出现了不该发生的请求、显示和模拟写入。</p>
+<p><strong>这是内存测试发现的风险。</strong> 用了虚构输入和测试引擎，并未调用真正的远程端点。既不能把它描述成已经发生真实泄漏，也不能因没有外发就把错误放过。当前停止在第二阶段，不能发布。</p>
+<h2>在代码中找到两道检查</h2>
+<ul>
+<li>在 <code>UiaFocusTracker.cs</code> 先搜 <code>Eligibility</code> 和 <code>BuildSnapshot</code>。看 IsPassword 与 <code>SecureFieldDetector.IsProtected</code> 在何时计算，再找到 <code>ReadTextAndCaret</code>。比较两者的先后顺序。</li>
+<li>在 <code>SuggestionAvailability.cs</code> 找接收 FocusedField 的 <code>DisabledReason</code>。再跟进 <code>CredentialFieldDetector.cs</code>，区分只看元数据和需要已有文字的判断。</li>
+<li>想一想这两道检查分别阻止了什么。后面的判断即使挡住请求，也无法撤销已经完成的读取。</li>
+</ul>
+<h2>为什么不能只堆关键词</h2>
+<p>“填写访问密钥”和“搜索密钥管理教程”可能都出现同一个词。相同的六位数字框既可以是邮编，也可能承担核验用途。单一词表容易同时漏掉生疏说法和挡掉正常文字。</p>
+<p>此前只在独立实验中比较过字符分类器和两种语义编码器。减少漏判往往伴随误拦或大量拒判。<strong>分类模型没有接入本分支。</strong> 控件的角色、明确分组、同组受保护标志和标签关联值得验证，但并非每个软件都会提供。属性不存在与明确为假要分开统计。标签和辅助说明也可能带入别的控件的内容，不能遍历整窗收集文字。</p>
+<h2>一张可以照着写的验收表</h2>
+<table>
+<thead>
+<tr>
+<th>自己造的场景</th>
+<th>应查什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>已确认密码框</td>
+<td>保护前置，正文读取、请求、显示、写入分别核实。不得拿真实密码做例子。</td>
+</tr>
+<tr>
+<td>提示分散在名称与帮助里</td>
+<td>设计跨字段的正例，同时造一个相似的文档检索负例。</td>
+</tr>
+<tr>
+<td>证据缺失、超时或互相矛盾</td>
+<td>记录无法判断的次数。拒判造成的普通不可用也要算。</td>
+</tr>
+<tr>
+<td>原框离开再返回</td>
+<td>旧结果不能跨目标生效，核对原键是否错误丢失。</td>
+</tr>
+<tr>
+<td>普通中文草稿</td>
+<td>正常路径也要能出字和采纳，不能靠全停用换取零漏判。</td>
+</tr>
+</tbody>
+</table>
+<h2>模型、资料与日志放哪里</h2>
+<table>
+<thead>
+<tr>
+<th>默认位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>%APPDATA%\Cotabby</code></td>
+<td>设置、统计、可选历史和受保护的端点凭据。</td>
+</tr>
+<tr>
+<td><code>%LOCALAPPDATA%\Cotabby\models</code></td>
+<td>体积很大的 GGUF 权重。</td>
+</tr>
+<tr>
+<td><code>%LOCALAPPDATA%\Cotabby\logs\cotabby.log</code></td>
+<td>程序日志，可能带路径或应用信息。</td>
+</tr>
+</tbody>
+</table>
+<p>敏感数据永远留在仓库和 Cline 对话之外。不要打开正文调试，不要贴整个配置或日志。隔离配置只分开文件，无法隔离桌面输入、系统剪贴板和网络。更多说明见 <code>privacy.md</code> 与 <code>isolated-profile.md</code>。</p>
+</article>
+
+<article id="testing" data-label="测试与断点" data-title="在安全的实验桌上排错">
+<div class="chlabel">第 11 章　 /　 亲手练习</div>
+<h1>在安全的实验桌上排错</h1>
+<p class="intro">按改动的大小选择证据。先用一条最小的测试确认想法，再扩大到关联模块。</p>
+
+<h2>测试文件是可以运行的说明</h2>
+<p>找到 <code>SuggestionLengthPolicyTests.cs</code> 里的 <code>ChineseLengthPresetsBoundTextWithoutSpaces</code>。它把一段中文交给长度策略，然后用 <code>Assert.Equal</code> 比较预期和实际。读测试时，先找到你认为应该发生的结果，再回头看输入是怎样准备的。</p>
+<table>
+<thead>
+<tr>
+<th>看到的写法</th>
+<th>意思</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[Fact]</code></td>
+<td>一种固定情形。</td>
+</tr>
+<tr>
+<td><code>[Theory]</code> 和 <code>[InlineData]</code></td>
+<td>同一条规则换多组数据跑。每一组都可能单独失败。</td>
+</tr>
+<tr>
+<td><code>Assert.Equal(expected, actual)</code></td>
+<td>左边写你事先认定的答案，右边写代码实际返回的东西。</td>
+</tr>
+<tr>
+<td><code>Assert.Empty(...)</code></td>
+<td>这里本应没有任何记录。例如真正的敏感输入根本不应该发出请求。</td>
+</tr>
+<tr>
+<td><code>await ...</code></td>
+<td>等待异步步骤完成，别用加大 Sleep 的方式碰运气。</td>
+</tr>
+</tbody>
+</table>
+<h2>下一个层级，模拟整次打字</h2>
+<p>打开 <code>CoordinatorHarness.cs</code> 和 <code>Fakes.cs</code>。这些文件用可控制的测试替身代替真实系统，让同一段交互可以重复。</p>
+<table>
+<thead>
+<tr>
+<th>测试替身</th>
+<th>代替什么</th>
+<th>可以观察什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FakeHook</td>
+<td>键盘钩子</td>
+<td>哪个键被暂扣、归还。</td>
+</tr>
+<tr>
+<td>FakeFocus</td>
+<td>当前输入框与写入端</td>
+<td>焦点变化、模拟文字变化、是否写错位置。</td>
+</tr>
+<tr>
+<td>ScriptedEngine</td>
+<td>真实模型或远程服务</td>
+<td>请求有没有发生、何时返回、返回什么。</td>
+</tr>
+<tr>
+<td>RecordingOverlay</td>
+<td>灰字窗口</td>
+<td>是否尝试显示，展示能否被拒绝。</td>
+</tr>
+</tbody>
+</table>
+<p>在 <code>InputDiagnosticTests.cs</code> 对照 <code>SuggestionAndWriteAreTrackedWithoutRecordingTheText</code> 与 <code>RefusedLayoutHasItsOwnFailureAndNeverLooksLikeASuccess</code>。一条走完整成功路径，另一条明确让布局失败。这样才知道“没有显示”有没有被错误记成成功。</p>
+<pre><code class="language-powershell">dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-restore --filter 'FullyQualifiedName~InputDiagnosticTests'
+</code></pre>
+<h2>用断点慢慢看变量</h2>
+<ol>
+<li>在 VS Code 安装并启用 C# 测试支持。先还原项目，打开左侧烧杯形状的测试视图，必要时刷新。</li>
+<li>打开 <code>SuggestionLengthPolicy.cs</code>，在 <code>var words = Units(text);</code> 那行左边的空白处点一下，出现红点。也可以按 <code>F9</code>。</li>
+<li>回到测试文件，选择上述中文长度测试旁的调试测试操作。一定要选 <strong>Debug Test</strong> 或对应中文命令，普通 Run Test 不会在断点停下。</li>
+<li>停住后在“变量”面板看 <code>text</code>、<code>minimum</code>、<code>maximum</code>。按 <code>F10</code> 走一行，再看 <code>words.Count</code>。<code>F11</code> 会进入被调用的方法。</li>
+<li>按 <code>F5</code> 继续当前调试，<code>Shift + F5</code> 停止。红点变空心时，检查是否用错项目、源码和编译产物是否一致。调试时优先使用 Debug 配置。</li>
+</ol>
+<h2>扩大测试之前先读这张表</h2>
+<table>
+<thead>
+<tr>
+<th>改动</th>
+<th>至少验证</th>
+<th>还不能由它证明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>纯文字规则</td>
+<td>针对性测试、邻近反例、Core 全组</td>
+<td>真实编辑器里显示一定正确。</td>
+</tr>
+<tr>
+<td>显示与设置</td>
+<td>设置迁移、双语、布局、旧版兼容</td>
+<td>跨 DPI、真实遮挡与多屏都没问题。</td>
+</tr>
+<tr>
+<td>输入和写入</td>
+<td>模拟焦点、切换、可见前缀、被拒绝时原键行为</td>
+<td>真机软件一定接受同一写入路径。</td>
+</tr>
+<tr>
+<td>模型或端点</td>
+<td>假响应、取消、空答、加载失败，再做获准的真实模型测试</td>
+<td>每个供应商、每种设备都已覆盖。</td>
+</tr>
+</tbody>
+</table>
+<p>完整 Windows 组可能创建窗口。真实 GGUF 测试由 <code>COTABBY_TEST_MODEL_PATH</code> 指向本地授权模型。真实剪贴板测试会改写剪贴板，日常保持关闭。缺条件跳过要单独写明。不要改断言或删测试来得到全绿。</p>
+</article>
+
+<article id="practice" data-label="第一次改动" data-title="只加一条测试，试一次失败再通过">
+<div class="chlabel">第 12 章　 /　 亲手练习</div>
+<h1>只加一条测试，试一次失败再通过</h1>
+<p class="intro">这道练习只写一个新的测试文件。你会看到断言失败长什么样，也会亲手把它改对。整个过程用不着启动 Promptverse。</p>
+
+<h2>先把范围缩到一个文件</h2>
+<p>完成<a href="#build">第一组测试</a>后，在根目录检查状态。若文件已经存在，不要覆盖。若有自己的工作在进行，先保存、检查差异，别在不清楚改动归属时切分支。</p>
+<pre><code class="language-powershell">git status --short --branch
+Test-Path -LiteralPath .\tests\Cotabby.Core.Tests\Support\Output\PracticeLengthTests.cs
+</code></pre>
+<p>初次练习应该得到干净分支和 False。确认从交接分支开始后，单独执行下面这行。分支名已存在时先看 <code>git branch</code>，不要用强制选项重复建立。</p>
+<pre><code class="language-powershell">git switch -c learn/first-length-test
+</code></pre>
+<h2>第一次故意答错</h2>
+<p>在左侧展开 <code>tests → Cotabby.Core.Tests → Support → Output</code>，右击 Output，新建 <code>PracticeLengthTests.cs</code>。粘贴以下练习，按 <code>Ctrl + S</code>。最后的预期只有三个字，是为了学习怎样读失败结果。</p>
+<pre><code class="language-csharp">using Cotabby.Core.Support;
+using Xunit;
+
+namespace Cotabby.Core.Tests;
+
+public class PracticeLengthTests
+{
+    [Fact]
+    public void FourChineseCharacters()
+    {
+        const string input = &quot;周末一起去跑步&quot;;
+        string result = SuggestionLengthPolicy.Trimmed(input, 2, 4);
+        Assert.Equal(&quot;周末一&quot;, result);
+    }
+}
+</code></pre>
+<p>输入有七个汉字。要求上限是四个字，且句子里没有可提前收尾的标点。先心算结果，再执行下面命令。这里特意让 dotnet 重新编译。</p>
+<pre><code class="language-powershell">dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-restore --filter 'FullyQualifiedName~PracticeLengthTests'
+</code></pre>
+<div id="redgreen"></div>
+<h2>修正预期，再运行一次</h2>
+<p>只把断言改成这一行。不要为了让一道练习通过去改产品逻辑。</p>
+<pre><code class="language-csharp">Assert.Equal(&quot;周末一起&quot;, result);
+</code></pre>
+<p>保存，按终端中的 <code>↑</code> 找回上一条测试命令，回车。预期 1 项通过。交接前已在独立源码副本中验证这组步骤。若你看到的是编译失败而非 Assert.Equal 失败，先确认文件放对位置、括号和英文引号完整、没有复制围栏符号。</p>
+<h2>现在回头读每一行</h2>
+<ul>
+<li><code>using</code> 导入命名空间。<code>Xunit</code> 提供 Fact 和 Assert。项目已经配置测试依赖，不要另装一套。</li>
+<li><code>namespace</code> 把类型放到合适的命名空间。<code>PracticeLengthTests</code> 是这个测试类，<code>FourChineseCharacters</code> 是一个测试方法。</li>
+<li><code>const string input</code> 准备一个固定输入。<code>Trimmed</code> 调用真正的业务规则。<code>Assert.Equal</code> 才是判分。</li>
+<li>第一次失败证明测试确实运行了，第二次通过说明这条具体预期成立。实际修复 Bug 时，要用需求确定期望，不能追着当前输出改答案。</li>
+</ul>
+<h2>练习结束怎样收好</h2>
+<p>如果希望保留成果，先回归 Core，再只暂存这个文件。</p>
+<pre><code class="language-powershell">dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-restore
+git status --short
+git add -- tests/Cotabby.Core.Tests/Support/Output/PracticeLengthTests.cs
+git diff --cached
+</code></pre>
+<p>只在你确认差异正确、没有私人内容时才提交。练习可以只保存在本地。还不想提交时，在 VS Code 源代码管理中点文件旁的减号取消暂存，内容仍保留。接下来读 <a href="#git">Git 与回退</a>。</p>
+<blockquote>
+<p><strong>额外小挑战。</strong> 找一条带标点的原有测试，先预测为什么会提前停，再按 F12 看实际代码。试着想一个英文、一个表情、一个空输入的边界，不要凭猜测写出产品规则。</p>
+</blockquote>
+</article>
+
+<article id="cline" data-label="和 Cline 合作" data-title="把 Cline 当成会读仓库的同学">
+<div class="chlabel">第 13 章　 /　 亲手练习</div>
+<h1>把 Cline 当成会读仓库的同学</h1>
+<p class="intro">你负责说清问题、确定可接受的结果、检查差异。Cline 可以帮你找路、解释代码和完成已经限定的修改。</p>
+
+<h2>第一次打开</h2>
+<ol>
+<li>在 VS Code 打开当前根目录，确认终端里的 <code>git status --short --branch</code> 与你想改的分支相符。</li>
+<li>点击活动栏的 Cline 图标。看不到时打开扩展页，搜索 <code>saoudrizwan.claude-dev</code>，确认它在当前配置文件和工作区启用。也可以在命令面板搜 Cline。</li>
+<li>先看清当前模型提供方、选中模型和费用。登录状态不等于免费。若你只想先读项目，可以先不用 Cline。不要把 API 密钥粘进对话、代码或 Git。</li>
+<li>新建任务，优先选 <strong>Plan</strong>。检查自动批准开关。第一次练习保留文件修改、命令执行、浏览器、外部工具和跨目录读取的人工确认。不要开启 YOLO 或全自动模式。</li>
+<li>新任务先给当前目标、分支、已知限制和最小相关文件。看清 Plan 与 Act 是否使用不同模型，费用和能力可能不同。</li>
+</ol>
+<blockquote>
+<p><strong>隐私提醒。</strong> 只读模式也可能把你选中的代码或上下文发送给模型提供方。只分享有权提供的内容。不要把私人配置、真实聊天、日志包、凭据、屏幕和历史证据目录加入上下文。不要把 Git 忽略规则当成访问控制。</p>
+</blockquote>
+<h2>可以直接复制的四种任务</h2>
+<p><strong>第一次先让它解释。</strong> 你应该能沿着回答给出的路径亲自找到对应代码。</p>
+<pre><code class="language-text">我有基础编程知识，正在接手这个 Windows C# 项目。现在只读，不改文件、不运行命令、不启动软件。
+请对照 SuggestionLengthPolicy.cs 和 SuggestionLengthPolicyTests.cs，
+跟踪“周末一起去跑步”在 minimum=2、maximum=4 时怎样得到结果。
+先用三句话解释，再给出文件路径、方法名和一条我能手动验证的测试。
+没在代码里确认的内容请单列。
+</code></pre>
+<p><strong>准备修改时先要计划。</strong> 先自己判断计划是否用力过猛。</p>
+<pre><code class="language-text">只给计划。我要练习为中文长度上限增加一条 xUnit 用例。
+先检查是否已有完全相同的用例，解释新增价值。
+只允许考虑 tests/Cotabby.Core.Tests/Support/Output/PracticeLengthTests.cs。
+请列出预期结果、一个容易出错的边界、最小测试命令和回退办法。
+不要改产品、依赖、工程文件、设置或其他测试，也不要执行命令。
+</code></pre>
+<p><strong>计划合理再切到 Act。</strong> 如果已经亲手做完上一章，请跳过这一段，直接让它审查。没有独立价值的重复测试也可以不做。</p>
+<pre><code class="language-text">执行刚才确认的单文件测试计划。若文件已经存在或现场与计划不符，先停下说明。
+只新增约定的测试。保留其它改动，不改产品，不删除旧测试，不触碰剪贴板、桌面和配置。
+只可运行计划中的定向 dotnet test。外部访问、安装依赖、提交、推送和发布均不在范围内。
+完成后列出实际差异、运行命令、命中的测试数、失败及跳过项。
+</code></pre>
+<p><strong>最后用只读方式审查。</strong> 同一个助手的自查不能替代独立验收。</p>
+<pre><code class="language-text">请只审查当前这条练习测试，不修改。它会不会永远通过？是否真正调用生产方法？
+它验证的规则和文件位置对吗？哪些结论还不能由这一条测试推出？
+请按问题、证据位置、最小复现给建议。没有证据就标明未知。
+</code></pre>
+<h2>它请求批准一条命令时</h2>
+<p>先看工作目录。再把命令分成“读取什么、写入哪里、是否联网、失败如何恢复”。看不懂就先拒绝，让它逐段解释。批量删除、重置、安装、调用云端、模拟输入和推送，都不要在没理解目标时同意。</p>
+<p>观察实际差异有个容易漏掉的细节。新建但未跟踪的文件不会出现在普通 <code>git diff</code> 里。先看 <code>git status --short</code>，再打开新文件。暂存以后用 <code>git diff --cached</code> 看将要提交的内容。</p>
+<h2>任务太长时怎么接续</h2>
+<p>只保留以下六项。不要把整段对话塞进新会话。</p>
+<pre><code class="language-text">目标：我想改善的用户体验
+位置：当前分支、起点提交、相关文件
+范围：可修改的文件和不能碰的内容
+进度：已完成的改动及未提交状态
+证据：测试命令、结果、未验证项和已知失败
+下一步：只做一个可以观察结果的动作
+</code></pre>
+<p>Cline 界面可能随版本更新，先核对实际显示。可参考<a href="https://docs.cline.bot/getting-started/installing-cline">安装说明</a>、<a href="https://docs.cline.bot/core-workflows/plan-and-act">Plan 与 Act</a>和<a href="https://docs.cline.bot/features/auto-approve">自动审批说明</a>。</p>
+</article>
+
+<article id="git" data-label="Git 与回退" data-title="改错之前，先学会留下退路">
+<div class="chlabel">第 14 章　 /　 亲手练习</div>
+<h1>改错之前，先学会留下退路</h1>
+<p class="intro">先弄清改动是只在文件里、已经暂存、已经提交，还是已经推到远端。四种状态的处理方式不同。</p>
+
+<h2>接手这个仓库的特殊之处</h2>
+<p>已有目录可能是 Git 的关联工作树（worktree）。一份仓库可以同时有几个不同文件夹，各自停在不同的分支。根目录的 <code>.git</code> 可能只是一个指向共享仓库的文件。<strong>不要删它，不要只剪切这个目录，不要清理其他工作树。</strong></p>
+<pre><code class="language-powershell">git rev-parse --show-toplevel
+git worktree list
+git status --short --branch
+git branch -vv
+git log -3 --oneline --decorate
+</code></pre>
+<p>交接分支是 <code>Si-Ye/Promptverse提示万物</code>。默认的 main 在交接时停在 Beta.2。若你看到旧版，先确认是不是打开了另一个目录。某个分支已在另一工作树检出时，Git 拒绝切换是一种保护。不要强制解除它。</p>
+<h2>只有换电脑或重建独立副本时才克隆</h2>
+<p>在一个空的父目录执行。当前目录已经有 <code>Cotabby.sln</code> 时不需要做。克隆会访问 GitHub。</p>
+<pre><code class="language-powershell">git clone --branch 'Si-Ye/Promptverse提示万物' https://github.com/Si-Ye/Promptverse.git Promptverse
+Set-Location -LiteralPath .\Promptverse
+git log -3 --oneline
+code .
+</code></pre>
+<p>如果 <code>code</code> 不在 PATH，直接用 VS Code 的「打开文件夹」。新副本的依赖缓存不会自动随 Git 复制，重新做<a href="#build">首次构建</a>。</p>
+<h2>四个区域</h2>
+<table>
+<thead>
+<tr>
+<th>区域</th>
+<th>比喻</th>
+<th>如何查看</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>工作区</td>
+<td>你正在修改的文件</td>
+<td><code>git status --short</code> 和 <code>git diff</code></td>
+</tr>
+<tr>
+<td>暂存区</td>
+<td>准备作为一次提交的内容</td>
+<td><code>git diff --cached</code></td>
+</tr>
+<tr>
+<td>本地提交</td>
+<td>已经命名的历史版本</td>
+<td><code>git log -3 --oneline</code></td>
+</tr>
+<tr>
+<td>远端分支</td>
+<td>分享给其他人或设备的版本</td>
+<td><code>git branch -vv</code> 看本地记录，<code>git ls-remote</code> 可查远端</td>
+</tr>
+</tbody>
+</table>
+<h2>一次安全的小提交</h2>
+<p>下面假设你在自己的 <code>learn/first-length-test</code> 分支，已经完成练习且测试通过。若名称不符请停下核对。</p>
+<pre><code class="language-powershell">git branch --show-current
+git status --short
+git add -- tests/Cotabby.Core.Tests/Support/Output/PracticeLengthTests.cs
+git diff --cached --stat
+git diff --cached
+git diff --cached --check
+</code></pre>
+<p>看过差异再单独执行。请用你自己配置的 Git 身份，并检查公开仓库的邮箱隐私。</p>
+<pre><code class="language-powershell">git commit -m &quot;补充中文建议四字上限的练习测试&quot;
+git status --short --branch
+</code></pre>
+<p>本地提交已经能保存学习进度。只有确定愿意公开这个分支，并且确实有仓库写入权限，才需要推送。推送和公开发布安装包是两件事。</p>
+<pre><code class="language-powershell">git push -u origin learn/first-length-test
+git rev-parse HEAD
+git ls-remote origin refs/heads/learn/first-length-test
+</code></pre>
+<p>最后两个输出的提交号应该一样。推送因网络中断时，先查远端是否已收到。被拒绝时看分支和权限，不要强推。</p>
+<h2>回退按状态选</h2>
+<table>
+<thead>
+<tr>
+<th>遇到什么</th>
+<th>建议怎么做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>刚打一行就写错</td>
+<td>在当前文件用 Ctrl + Z。保存前核对差异。</td>
+</tr>
+<tr>
+<td>误把文件放进暂存区</td>
+<td><code>git restore --staged -- 文件相对路径</code> 只撤销暂存。把占位文字替换为实际路径，文件仍在。</td>
+</tr>
+<tr>
+<td>改坏了但还没提交</td>
+<td>先复制有价值的内容到仓库外，再用 VS Code 的差异视图逐段恢复。不要全选“放弃所有更改”。</td>
+</tr>
+<tr>
+<td>已经提交并推送</td>
+<td>先查提交中到底有哪些文件。共享分支通常用 <code>git revert 提交号</code> 形成一条反向提交，解决冲突并重新测试后再推。不要在旧功能上盲目执行。</td>
+</tr>
+<tr>
+<td>合并冲突</td>
+<td>先用 <code>git status</code> 看当前操作，保存双方差异。请 Cline 解释每一侧的意图，自己确认后再留下正确代码。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>避开这些高风险操作。</strong> 不要把强制重置、清扫所有未跟踪文件、强制推送或整树删除交给自动审批。尤其不要把带证据的工作树当成缓存。Git 无法保证找回从未提交的新文件。</p>
+</article>
+
+<article id="trouble" data-label="按现象排错" data-title="从第一条可靠证据开始">
+<div class="chlabel">第 15 章　 /　 长期维护</div>
+<h1>从第一条可靠证据开始</h1>
+<p class="intro">别急着问“它为什么坏了”。先把现象缩小成能重复做出来、也能看出修好没有的一件事。</p>
+
+<h2>让终端开口</h2>
+<table>
+<thead>
+<tr>
+<th>症状</th>
+<th>先做什么</th>
+<th>下一处证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>找不到 dotnet 或 SDK 不兼容</td>
+<td>在根目录运行 <code>dotnet --list-sdks</code> 和 <code>dotnet --version</code></td>
+<td>看 <code>global.json</code>。不要随便把目标框架降级。</td>
+</tr>
+<tr>
+<td>NU1301 或包来源失败</td>
+<td>看第一条报错涉及的源、网络和代理</td>
+<td>对照 <code>tools/packaging/NuGet.config</code>。不要关 TLS 校验或换来历不明的源。</td>
+</tr>
+<tr>
+<td>缺 assets 文件</td>
+<td>重新 restore，确保使用相同输出路径</td>
+<td>默认输出与 <code>--artifacts-path</code> 的输出分开，后续命令要一致。</td>
+</tr>
+<tr>
+<td>CS 开头的编译错误</td>
+<td>看文件、行号和第一条具体原因</td>
+<td>检查漏掉的 using、括号、可空类型与项目引用。</td>
+</tr>
+<tr>
+<td>DLL 被占用</td>
+<td>确认是否正在调试、测试或运行自己的开发实例</td>
+<td>正常结束对应任务。不认识的进程不要直接杀掉。</td>
+</tr>
+<tr>
+<td>测试显示 0 项</td>
+<td>先去掉过细的筛选或列出测试</td>
+<td>选对项目和配置。测试名是完整类型名的一部分。</td>
+</tr>
+<tr>
+<td>改了代码结果没变</td>
+<td>先去掉 <code>--no-build</code> 再跑</td>
+<td>核对工作树、Debug/Release、进程实际使用的输出。</td>
+</tr>
+<tr>
+<td>Git 提示没有上游</td>
+<td>看 <code>git branch -vv</code> 和当前远端</td>
+<td>确认要公开时，才为自己的新分支设置上游。</td>
+</tr>
+</tbody>
+</table>
+<h2>灰字没出现，先定位到哪一步</h2>
+<p>开发版有「高级 → 输入诊断」，主动开始后最多计数 60 秒。只在你准备好隔离的合成环境时使用。先参考 <code>InputDiagnostics.cs</code> 中的 InputSignal 名称，点击下面的现象。</p>
+<div id="diagnose"></div>
+<p>计数器留的是分类次数。同一次输入可能被观察多次，两个计数的差不能直接当成丢失率。不要据此推断网络已发送。真实外发需要单独且合法的证据。</p>
+<h2>怎样报告一个别人能复现的问题</h2>
+<pre><code class="language-text">标题：切回原框后，旧建议仍然出现
+环境：代码提交、系统、宿主、输入法、缩放、引擎类型
+前提：独立测试配置、空白文档、使用虚构文字
+步骤：输入固定句子 → 看到灰字 → 切到空白窗口 → 再切回
+预期：之前的采纳资格已失效
+实际：只描述亲眼看到的结果与按键去向
+复现：写清成功次数与总尝试次数
+证据：最短测试名、失败位置、去隐私的分类计数
+未验证：换设备或不同缩放是否相同
+</code></pre>
+<p>这是写法示范，不代表当前程序一定有这个问题。如果很难复现，就先缩短操作步骤。一次只改一个条件，不要同时换模型、改延迟又换宿主。多次失败仍然没有新证据时，回头看你的假设和测量方式。</p>
+</article>
+
+<article id="future" data-label="接下来的路线" data-title="从接手到能独立开发">
+<div class="chlabel">第 16 章　 /　 长期维护</div>
+<h1>从接手到能独立开发</h1>
+<p class="intro">不需要一周之内读完所有源码。每次学习都留一个可检查的小成果，下一次就不必重新摸索。</p>
+
+<h2>第一周怎么安排</h2>
+<table>
+<thead>
+<tr>
+<th>时间</th>
+<th>做一件事</th>
+<th>做完能留下什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第一天</td>
+<td>打开正确工作树，构建并跑长度测试</td>
+<td>一条能复跑的命令，知道怎样看通过数。</td>
+</tr>
+<tr>
+<td>第二天</td>
+<td>用 F12 跟一次 Trimmed，调试一条测试</td>
+<td>能解释为什么不用字符串长度简单截断中文和表情。</td>
+</tr>
+<tr>
+<td>第三天</td>
+<td>完成单文件练习，查看差异，做本地提交</td>
+<td>一次自己能解释、能追溯的变更。</td>
+</tr>
+<tr>
+<td>第四天</td>
+<td>在 App、Core、Win32、Inference 中走一遍上屏到采纳</td>
+<td>不看手册画出主要组件和依赖方向。</td>
+</tr>
+<tr>
+<td>第五天</td>
+<td>阅读诊断成功与拒绝布局两条测试</td>
+<td>能区分未请求、无结果、无法显示、未写入。</td>
+</tr>
+<tr>
+<td>周末</td>
+<td>用虚构例子给安全失败写一页复现说明</td>
+<td>列清期望、反例、验证边界和不确定性，不急着改产品。</td>
+</tr>
+</tbody>
+</table>
+<h2>你接到的七阶段计划</h2>
+<div id="phases"></div>
+<p>先把历史记录与新的实验分开。最有价值的研究是，能否在<strong>不读正文</strong>的情况下，用可信的控件结构区分目的不同的相似输入框。明确支持、未支持、失败和过期分别记录。保留普通输入的对照，不能以停用所有建议来宣称解决。</p>
+<h2>真正运行产品之前</h2>
+<p>只有在明白风险、准备专用桌面和空白材料之后才考虑这一节。先退出日常实例，核实没有真实机密窗口。不要同时运行两个会处理同一套键盘输入的实例。下面使用新目录，不共用日常配置。运行会启动真正的 Windows 程序，不属于本书练习的必需步骤。</p>
+<details><summary>理解风险后查看独立配置命令</summary>
+<pre><code class="language-powershell">$data = Join-Path $env:TEMP ('Promptverse-Lab-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $data | Out-Null
+$data
+dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir $data --settings
+</code></pre>
+<p>先记下输出的目录。留意新配置的屏幕与应用上下文默认打开。用虚构数据和本地引擎，先关闭额外上下文和不需要的功能。独立配置不等于沙箱。测试后从该实例的托盘菜单退出。若需要从另一终端通知同一独立实例，查看 <code>isolated-profile.md</code> 中的 <code>--quit</code> 用法。</p>
+</details>
+<h2>什么时候才谈发布</h2>
+<p><code>dotnet build -c Release</code> 只生成本地构建。Git 提交保存历史，推送同步分支，创建发布则把特定版本交给用户。不要把它们当成同一个按钮。</p>
+<p>本项目的 <code>windows-candidate.yml</code> 响应 <code>release/*</code> 推送或手动触发。它检查版本和文档，分别在 x64 与 ARM64 环境还原、构建、测试、打包并验证。安装包还要匹配 VC 运行库和 NSIS。<code>Verify-Packages.ps1</code> 面向一次性 runner，别在日常电脑试安装与卸载脚本。</p>
+<p>发布前确认功能验收、版本、下载文件、许可、文档、包指纹和回退方式属于同一提交。当前 Q 没通过安全复验，不能把它作为 Beta.2 重新发出去。详细流程见 <code>build-and-test.md</code>。</p>
+<h2>每次收工前</h2>
+<div class="checklist" data-list="finish"></div>
+<p>写下今天最确定的一件事、最不确定的一件事和明天第一条命令。好的接手记录能让一周后的自己只用几分钟就接着做。</p>
+</article>
+
+<article id="words" data-label="术语和资料" data-title="遇到陌生词，回来翻一翻">
+<div class="chlabel">第 17 章　 /　 长期维护</div>
+<h1>遇到陌生词，回来翻一翻</h1>
+<p class="intro">先理解这些词在项目中解决什么问题，再去读原始定义。你也可以按 / 搜索书中任意术语。</p>
+
+<h2>工程与编译</h2>
+<table>
+<thead>
+<tr>
+<th>术语</th>
+<th>用大白话说</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>仓库、工作树、分支</td>
+<td>仓库存历史，工作树是可以编辑的一份文件，分支记住一条开发线走到了哪次提交。</td>
+</tr>
+<tr>
+<td>Commit / SHA</td>
+<td>一次有说明的版本记录及其标识。只报“最新”无法让别人重现环境。</td>
+</tr>
+<tr>
+<td>Diff / Patch</td>
+<td>两版内容的差异。读差异能先聚焦你本次改了什么。</td>
+</tr>
+<tr>
+<td>SDK / Runtime</td>
+<td>SDK 能开发和构建，运行时负责执行已经编译的程序。</td>
+</tr>
+<tr>
+<td>NuGet / 包</td>
+<td>.NET 常用的依赖管理方式。版本集中在 <code>Directory.Packages.props</code>。</td>
+</tr>
+<tr>
+<td>程序集 / DLL</td>
+<td>编译后的代码单元。工程之间可以引用彼此输出的程序集。</td>
+</tr>
+<tr>
+<td>RID</td>
+<td>目标系统与架构组合，例如 win-x64、win-arm64。</td>
+</tr>
+<tr>
+<td>CI</td>
+<td>在独立机器按约定步骤检查提交。流程通过只说明该流程覆盖的检查通过。</td>
+</tr>
+</tbody>
+</table>
+<h2>界面与输入</h2>
+<table>
+<thead>
+<tr>
+<th>术语</th>
+<th>在本项目中的用处</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>WPF / XAML</td>
+<td>Windows 桌面界面框架和描述界面的标记语言。</td>
+</tr>
+<tr>
+<td>UIA / Provider</td>
+<td>Windows UI Automation 让外部程序了解控件。具体软件或框架提供的信息可能不完整。</td>
+</tr>
+<tr>
+<td>PID / HWND</td>
+<td>进程标识与窗口句柄。同一个窗口可以包含多个编辑框，不能单靠窗口号判断目标。</td>
+</tr>
+<tr>
+<td>IME / 上屏</td>
+<td>输入法正在组合拼音时，候选还没有成为最终正文。</td>
+</tr>
+<tr>
+<td>DIP / DPI</td>
+<td>界面布局单位与像素密度、缩放有关。比较截图时要统一度量单位。</td>
+</tr>
+<tr>
+<td>Hook / 快捷键</td>
+<td>钩子能接收系统输入事件。处理慢或错误拦截会影响其他应用。</td>
+</tr>
+<tr>
+<td>可见前缀</td>
+<td>按键发生时用户实际看见、允许参与采纳的那一段。</td>
+</tr>
+<tr>
+<td>防抖 / 竞态</td>
+<td>防抖让密集输入稍停后再处理。竞态是先后顺序变化导致结果不同。</td>
+</tr>
+<tr>
+<td>回归测试</td>
+<td>新改动完成后，确认旧功能没有被意外破坏。</td>
+</tr>
+<tr>
+<td>漏拦 / 误拦 / 拒判</td>
+<td>该保护却放过，普通输入却被挡住，或证据不足而暂不判断。三项应分开统计。</td>
+</tr>
+</tbody>
+</table>
+<h2>模型与数据</h2>
+<table>
+<thead>
+<tr>
+<th>术语</th>
+<th>在本项目中的用处</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GGUF / 权重</td>
+<td>本地模型的文件格式和学习到的参数。仓库没有附送这些大文件。</td>
+</tr>
+<tr>
+<td>Token</td>
+<td>模型处理的文字片段。它和一个汉字、一个字母或一个单词不一定一一对应。</td>
+</tr>
+<tr>
+<td>前缀 / 尾文</td>
+<td>光标前后已有的文字。它们与模型将要生成的灰字是不同数据。</td>
+</tr>
+<tr>
+<td>流式 / 终帧</td>
+<td>模型可以先返回一小段，最终结果可能变长、变短、被撤回。</td>
+</tr>
+<tr>
+<td>端点 / API</td>
+<td>程序请求服务的地址与交互方式。服务可以是本机或远端。</td>
+</tr>
+<tr>
+<td>量化</td>
+<td>用更少的位数表达部分模型数值。文件大小、性能和准确率需要分别测量。</td>
+</tr>
+</tbody>
+</table>
+<h2>继续学习的官方入口</h2>
+<ul>
+<li><a href="https://code.visualstudio.com/docs/getstarted/tips-and-tricks">VS Code 常用操作</a> · <a href="https://code.visualstudio.com/docs/csharp/testing">C# 测试资源管理器</a></li>
+<li><a href="https://learn.microsoft.com/en-us/dotnet/core/tools/global-json">.NET SDK 选择策略</a> · <a href="https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-test-vstest">dotnet test 使用 VSTest</a></li>
+<li><a href="https://docs.cline.bot/core-workflows/plan-and-act">Cline 的 Plan 与 Act</a> · <a href="https://docs.cline.bot/features/auto-approve">自动审批</a></li>
+<li><a href="https://git-scm.com/book/zh/v2">Git 中文教材</a> · <a href="https://git-scm.com/docs/git-worktree">Git 的多个工作树</a></li>
+<li><a href="https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-element-propids">Windows UIA 控件属性</a> · <a href="https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/threading-model">WPF 线程模型</a></li>
+</ul>
+<p>本书按 2026 年 12 月交接快照编写。示例均为虚构内容。网页的交互只演示概念，不会连接补全引擎、读取当前窗口或执行终端命令。以后遇到版本差异，先让源码、测试与实际提交相互印证。</p>
+</article>
+
+</main>
+</div>
+<dialog id="palette" aria-label="搜索手册与源码"><div class="searchbox"><svg class="icon"><use href="#i-search"/></svg><input id="query" type="search" autocomplete="off" spellcheck="false" aria-label="搜索关键词" placeholder="搜「剪贴板」、方法名或文件名"><button class="iconbtn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="results"></div><div class="footnote">↑ ↓ 选择　Enter 打开　Esc 关闭</div></dialog>
+<dialog id="pathDialog" aria-label="定位文件"><div class="dialogtop"><strong>在项目中找到它</strong><button class="iconbtn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button></div><div id="locations"></div></dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+<script type="application/json" id="paths">[
+ ".github/workflows/windows-candidate.yml",
+ ".gitignore",
+ "Cotabby.sln",
+ "Directory.Build.props",
+ "Directory.Packages.props",
+ "LICENSE",
+ "README.md",
+ "THIRD_PARTY_LICENSES.md",
+ "docs/README.md",
+ "docs/build-and-test.md",
+ "docs/codex-chinese-completion-findings.md",
+ "docs/development-status.md",
+ "docs/getting-started.md",
+ "docs/handbook.html",
+ "docs/images/data-flow.svg",
+ "docs/images/emoji-picker.png",
+ "docs/images/ghost-text.svg",
+ "docs/images/latency.svg",
+ "docs/images/logo.png",
+ "docs/images/settings-appearance.png",
+ "docs/images/settings-context.png",
+ "docs/images/settings-engine.png",
+ "docs/images/settings-general.png",
+ "docs/images/settings-home.png",
+ "docs/images/settings-language.png",
+ "docs/images/settings-shortcuts.png",
+ "docs/images/settings-writing.png",
+ "docs/images/welcome.png",
+ "docs/isolated-profile.md",
+ "docs/privacy.md",
+ "docs/release-notes-0.7.0-beta.1.md",
+ "docs/release-notes-0.7.0-beta.2.md",
+ "docs/troubleshooting.md",
+ "docs/validation-0.7.0-beta.2.md",
+ "global.json",
+ "licenses/Gemoji-MIT.txt",
+ "licenses/H.NotifyIcon-MIT.txt",
+ "licenses/LLamaSharp-MIT.txt",
+ "licenses/Microsoft-VC-Runtime.txt",
+ "licenses/SOURCES.md",
+ "licenses/llama.cpp-MIT.txt",
+ "src/Cotabby.App/App.xaml",
+ "src/Cotabby.App/App.xaml.cs",
+ "src/Cotabby.App/AssemblyInfo.cs",
+ "src/Cotabby.App/Assets/Cotabby.ico",
+ "src/Cotabby.App/Assets/CotabbyLogo.png",
+ "src/Cotabby.App/Cotabby.App.csproj",
+ "src/Cotabby.App/Emoji/EmojiPickerController.cs",
+ "src/Cotabby.App/Emoji/EmojiPopupWindow.xaml",
+ "src/Cotabby.App/Emoji/EmojiPopupWindow.xaml.cs",
+ "src/Cotabby.App/Hosting/AppHost.cs",
+ "src/Cotabby.App/Hosting/FileLoggerProvider.cs",
+ "src/Cotabby.App/Hosting/InstanceShutdownSignal.cs",
+ "src/Cotabby.App/Hosting/LaunchProfile.cs",
+ "src/Cotabby.App/Hosting/ModelSelection.cs",
+ "src/Cotabby.App/Hosting/SwitchableFocusTracker.cs",
+ "src/Cotabby.App/Inline/InlineCaptureController.cs",
+ "src/Cotabby.App/Macros/MacroController.cs",
+ "src/Cotabby.App/Overlay/GhostOverlayWindow.xaml",
+ "src/Cotabby.App/Overlay/GhostOverlayWindow.xaml.cs",
+ "src/Cotabby.App/Overlay/OverlayWindowInterop.cs",
+ "src/Cotabby.App/Overlay/WindowsFontFamilies.cs",
+ "src/Cotabby.App/Overlay/WpfGlyphMeasurer.cs",
+ "src/Cotabby.App/Settings/AppSettings.cs",
+ "src/Cotabby.App/Settings/GhostAlignment.cs",
+ "src/Cotabby.App/Settings/InterfaceLanguage.cs",
+ "src/Cotabby.App/Settings/LaunchAtLogin.cs",
+ "src/Cotabby.App/Tray/TrayController.cs",
+ "src/Cotabby.App/UI/BugReport.cs",
+ "src/Cotabby.App/UI/Controls/Chips.cs",
+ "src/Cotabby.App/UI/Controls/FontPicker.xaml",
+ "src/Cotabby.App/UI/Controls/FontPicker.xaml.cs",
+ "src/Cotabby.App/UI/Controls/KeyRecorder.cs",
+ "src/Cotabby.App/UI/Controls/LanguageEditor.cs",
+ "src/Cotabby.App/UI/Controls/ShortcutEditor.cs",
+ "src/Cotabby.App/UI/Controls/Sparkline.cs",
+ "src/Cotabby.App/UI/Controls/StatusLine.cs",
+ "src/Cotabby.App/UI/Controls/Ui.cs",
+ "src/Cotabby.App/UI/GhostTextPalette.cs",
+ "src/Cotabby.App/UI/InstalledMemory.cs",
+ "src/Cotabby.App/UI/Localization/ChineseStrings.cs",
+ "src/Cotabby.App/UI/Localization/UiLabels.cs",
+ "src/Cotabby.App/UI/Localization/UiText.cs",
+ "src/Cotabby.App/UI/Settings/PaneView.cs",
+ "src/Cotabby.App/UI/Settings/Panes/AboutPane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/AdvancedPane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/AlignmentCard.cs",
+ "src/Cotabby.App/UI/Settings/Panes/AppearancePane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/AppsPane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/Branding.cs",
+ "src/Cotabby.App/UI/Settings/Panes/EmojiPane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/EndpointSection.cs",
+ "src/Cotabby.App/UI/Settings/Panes/EnginePane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/GeneralPane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/HomePane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/InputDiagnosticsCard.cs",
+ "src/Cotabby.App/UI/Settings/Panes/ModelList.cs",
+ "src/Cotabby.App/UI/Settings/Panes/PerformancePane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/ShortcutsPane.cs",
+ "src/Cotabby.App/UI/Settings/Panes/TypingHistorySection.cs",
+ "src/Cotabby.App/UI/Settings/Panes/WritingPane.cs",
+ "src/Cotabby.App/UI/Settings/Rows.cs",
+ "src/Cotabby.App/UI/Settings/SettingsContext.cs",
+ "src/Cotabby.App/UI/Settings/SettingsModel.cs",
+ "src/Cotabby.App/UI/Settings/SettingsPanes.cs",
+ "src/Cotabby.App/UI/SettingsWindow.xaml",
+ "src/Cotabby.App/UI/SettingsWindow.xaml.cs",
+ "src/Cotabby.App/UI/SystemTheme.cs",
+ "src/Cotabby.App/UI/Theme.xaml",
+ "src/Cotabby.App/UI/WelcomeWindow.xaml",
+ "src/Cotabby.App/UI/WelcomeWindow.xaml.cs",
+ "src/Cotabby.App/UI/WindowTheme.cs",
+ "src/Cotabby.App/app.manifest",
+ "src/Cotabby.Core/Context/AppSurfaceClassifier.cs",
+ "src/Cotabby.Core/Context/BrowserAppDetector.cs",
+ "src/Cotabby.Core/Context/ClipboardContentDistiller.cs",
+ "src/Cotabby.Core/Context/ClipboardContextSource.cs",
+ "src/Cotabby.Core/Context/ClipboardRelevanceFilter.cs",
+ "src/Cotabby.Core/Context/IClipboardReader.cs",
+ "src/Cotabby.Core/Context/OcrTextHygiene.cs",
+ "src/Cotabby.Core/Context/PromptContextSanitizer.cs",
+ "src/Cotabby.Core/Context/ScreenContextSource.cs",
+ "src/Cotabby.Core/Context/SurfaceContextComposer.cs",
+ "src/Cotabby.Core/Cotabby.Core.csproj",
+ "src/Cotabby.Core/Emoji/EmojiCatalog.cs",
+ "src/Cotabby.Core/Emoji/EmojiMatcher.cs",
+ "src/Cotabby.Core/Emoji/EmojiPickerModels.cs",
+ "src/Cotabby.Core/Emoji/EmojiPickerPanelLayout.cs",
+ "src/Cotabby.Core/Emoji/EmojiPickerSession.cs",
+ "src/Cotabby.Core/Emoji/EmojiPopularity.cs",
+ "src/Cotabby.Core/Emoji/EmojiQueryRun.cs",
+ "src/Cotabby.Core/Emoji/EmojiRecents.cs",
+ "src/Cotabby.Core/Emoji/EmojiSynonymCatalog.cs",
+ "src/Cotabby.Core/Emoji/EmojiTriggerStateMachine.cs",
+ "src/Cotabby.Core/Emoji/EmojiUsageSnapshot.cs",
+ "src/Cotabby.Core/Emoji/EmojiUsageStore.cs",
+ "src/Cotabby.Core/Emoji/EmojiVariantResolver.cs",
+ "src/Cotabby.Core/Focus/CredentialFieldDetector.cs",
+ "src/Cotabby.Core/Focus/EditorCapabilities.cs",
+ "src/Cotabby.Core/Focus/FieldReads.cs",
+ "src/Cotabby.Core/Focus/FieldShape.cs",
+ "src/Cotabby.Core/Focus/FocusFlickerGate.cs",
+ "src/Cotabby.Core/Focus/FocusedField.cs",
+ "src/Cotabby.Core/Focus/IFocusTracker.cs",
+ "src/Cotabby.Core/Focus/InputDiagnostics.cs",
+ "src/Cotabby.Core/Focus/SecureFieldDetector.cs",
+ "src/Cotabby.Core/Focus/SmartComposePolicy.cs",
+ "src/Cotabby.Core/Focus/TerminalAppDetector.cs",
+ "src/Cotabby.Core/History/CotypistExportImporter.cs",
+ "src/Cotabby.Core/History/TypingHistoryIndex.cs",
+ "src/Cotabby.Core/History/TypingHistoryModels.cs",
+ "src/Cotabby.Core/History/TypingHistoryPhraseEngine.cs",
+ "src/Cotabby.Core/History/TypingHistoryPhrasePredictor.cs",
+ "src/Cotabby.Core/History/TypingHistoryScrubber.cs",
+ "src/Cotabby.Core/History/TypingHistoryStore.cs",
+ "src/Cotabby.Core/History/TypingHistoryVault.cs",
+ "src/Cotabby.Core/Input/IKeyboardHook.cs",
+ "src/Cotabby.Core/Input/ImeCompositionTracker.cs",
+ "src/Cotabby.Core/Input/KeyBinding.cs",
+ "src/Cotabby.Core/Input/KeyClassifier.cs",
+ "src/Cotabby.Core/Input/KeyHold.cs",
+ "src/Cotabby.Core/Input/KeyboardEvent.cs",
+ "src/Cotabby.Core/Input/ShortcutConflicts.cs",
+ "src/Cotabby.Core/Insertion/EditRepair.cs",
+ "src/Cotabby.Core/Insertion/ITextInserter.cs",
+ "src/Cotabby.Core/Macros/Evaluators/ArithmeticEvaluator.cs",
+ "src/Cotabby.Core/Macros/Evaluators/CurrencyEvaluator.cs",
+ "src/Cotabby.Core/Macros/Evaluators/DateMacroEvaluator.cs",
+ "src/Cotabby.Core/Macros/Evaluators/RandomMacroEvaluator.cs",
+ "src/Cotabby.Core/Macros/Evaluators/UnitConversionEvaluator.cs",
+ "src/Cotabby.Core/Macros/MacroEngine.cs",
+ "src/Cotabby.Core/Macros/MacroModels.cs",
+ "src/Cotabby.Core/Macros/MacroNumber.cs",
+ "src/Cotabby.Core/Macros/MacroReferenceCatalog.cs",
+ "src/Cotabby.Core/Macros/MacroTriggerStateMachine.cs",
+ "src/Cotabby.Core/Metrics/GpuEngineUsage.cs",
+ "src/Cotabby.Core/Metrics/MetricSeries.cs",
+ "src/Cotabby.Core/Metrics/RequestLog.cs",
+ "src/Cotabby.Core/Metrics/SystemMetricSample.cs",
+ "src/Cotabby.Core/Metrics/SystemMetricsStore.cs",
+ "src/Cotabby.Core/Models/ModelCatalog.cs",
+ "src/Cotabby.Core/Models/OnboardingTemplates.cs",
+ "src/Cotabby.Core/Overlay/Font/CaretLagPolicy.cs",
+ "src/Cotabby.Core/Overlay/Font/FontStack.cs",
+ "src/Cotabby.Core/Overlay/Font/GhostFontResolver.cs",
+ "src/Cotabby.Core/Overlay/Font/GhostFontSizeLimits.cs",
+ "src/Cotabby.Core/Overlay/Font/HostAdvanceFit.cs",
+ "src/Cotabby.Core/Overlay/Font/HostZoomLadder.cs",
+ "src/Cotabby.Core/Overlay/Font/IGlyphMeasurer.cs",
+ "src/Cotabby.Core/Overlay/GhostCardPlacement.cs",
+ "src/Cotabby.Core/Overlay/GhostRowLayout.cs",
+ "src/Cotabby.Core/Overlay/GhostWrapBandPolicy.cs",
+ "src/Cotabby.Core/Overlay/IOverlayPresenter.cs",
+ "src/Cotabby.Core/Overlay/OverlayStyle.cs",
+ "src/Cotabby.Core/Overlay/SuggestionFadeInPolicy.cs",
+ "src/Cotabby.Core/Overlay/TextDirectionDetector.cs",
+ "src/Cotabby.Core/Resources/Emoji/Gemoji-MIT.txt",
+ "src/Cotabby.Core/Resources/Emoji/emoji.json",
+ "src/Cotabby.Core/Resources/Spelling/.gitattributes",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/AGPL-3.0.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/GPL-3.0.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/LGPL-3.0.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/MPL-2.0.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/de.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/es.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/fr.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/he.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/it.txt",
+ "src/Cotabby.Core/Resources/Spelling/Licenses/ru.txt",
+ "src/Cotabby.Core/Resources/Spelling/NOTICE.md",
+ "src/Cotabby.Core/Resources/Spelling/de-100k.txt",
+ "src/Cotabby.Core/Resources/Spelling/es-100l.txt",
+ "src/Cotabby.Core/Resources/Spelling/fr-100k.txt",
+ "src/Cotabby.Core/Resources/Spelling/frequency_dictionary_en_82_765.txt",
+ "src/Cotabby.Core/Resources/Spelling/he-100k.txt",
+ "src/Cotabby.Core/Resources/Spelling/it-100k.txt",
+ "src/Cotabby.Core/Resources/Spelling/ru-100k.txt",
+ "src/Cotabby.Core/Spelling/CurrentWordExtractor.cs",
+ "src/Cotabby.Core/Spelling/CurrentWordSpellChecker.cs",
+ "src/Cotabby.Core/Spelling/ReferenceVocabulary.cs",
+ "src/Cotabby.Core/Spelling/SpellingDictionaryCatalog.cs",
+ "src/Cotabby.Core/Spelling/SpellingDictionaryResources.cs",
+ "src/Cotabby.Core/Spelling/SpellingLanguageResolver.cs",
+ "src/Cotabby.Core/Spelling/SymSpell.cs",
+ "src/Cotabby.Core/Spelling/SymSpellCorrector.cs",
+ "src/Cotabby.Core/Spelling/TypoCaseTransfer.cs",
+ "src/Cotabby.Core/Spelling/TypoCorrectionAdvisor.cs",
+ "src/Cotabby.Core/Spelling/TypoCorrectionReplacementPlanner.cs",
+ "src/Cotabby.Core/Spelling/TypoGate.cs",
+ "src/Cotabby.Core/Spelling/WordPrefixIndex.cs",
+ "src/Cotabby.Core/Suggestions/AcceptanceChunker.cs",
+ "src/Cotabby.Core/Suggestions/CompletionFinalizer.cs",
+ "src/Cotabby.Core/Suggestions/CompletionPipeline.cs",
+ "src/Cotabby.Core/Suggestions/DoubleTapAcceptanceState.cs",
+ "src/Cotabby.Core/Suggestions/IOpenAICompatibleCredentialStore.cs",
+ "src/Cotabby.Core/Suggestions/ISuggestionEngine.cs",
+ "src/Cotabby.Core/Suggestions/LanguageCatalog.cs",
+ "src/Cotabby.Core/Suggestions/StreamedGhostTextPolicy.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionAnchorCache.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionAvailability.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.Acceptance.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.Continuation.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.ContinuationKey.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.ImeCaret.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.Input.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.ModelReady.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.Prediction.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.Presentation.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.Streaming.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionCoordinator.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionEngineRouter.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionMetrics.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionPause.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionRequest.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionRequestFactory.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionSession.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionSessionReconciler.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionSettings.cs",
+ "src/Cotabby.Core/Suggestions/SuggestionWorkController.cs",
+ "src/Cotabby.Core/Suggestions/TypingCadence.cs",
+ "src/Cotabby.Core/Suggestions/TypingPrediction.cs",
+ "src/Cotabby.Core/Support/AtomicFile.cs",
+ "src/Cotabby.Core/Support/BaseCompletionPromptRenderer.cs",
+ "src/Cotabby.Core/Support/LogText.cs",
+ "src/Cotabby.Core/Support/Output/CjkSpacing.cs",
+ "src/Cotabby.Core/Support/Output/CompletionContentPolicy.cs",
+ "src/Cotabby.Core/Support/Output/CompletionSeamGuard.cs",
+ "src/Cotabby.Core/Support/Output/ContextEchoGuard.cs",
+ "src/Cotabby.Core/Support/Output/GhostSpaceBoundary.cs",
+ "src/Cotabby.Core/Support/Output/SuggestionLengthPolicy.cs",
+ "src/Cotabby.Core/Support/PromptSectionBudget.cs",
+ "src/Cotabby.Core/Support/Prompting/ControlTokenMarkers.cs",
+ "src/Cotabby.Core/Support/Prompting/PromptTokenBudget.cs",
+ "src/Cotabby.Core/Support/Prompting/SignOffCue.cs",
+ "src/Cotabby.Core/Support/Prompting/StableTextCut.cs",
+ "src/Cotabby.Core/Support/Prompting/TokenCountEstimator.cs",
+ "src/Cotabby.Core/Support/RepetitionGuard.cs",
+ "src/Cotabby.Core/Support/Request/CaretTokenPosition.cs",
+ "src/Cotabby.Core/Support/Request/CaretWordContext.cs",
+ "src/Cotabby.Core/Support/Request/DebouncePolicy.cs",
+ "src/Cotabby.Core/Support/Request/SuggestionWordRange.cs",
+ "src/Cotabby.Core/Support/Runtime/DecodeStopPolicy.cs",
+ "src/Cotabby.Core/Support/Runtime/TokenHealingBuffer.cs",
+ "src/Cotabby.Core/Support/Runtime/TokenHealingPlan.cs",
+ "src/Cotabby.Core/Support/Runtime/TokenHealingVocabulary.cs",
+ "src/Cotabby.Core/Support/SentenceBoundaryClassifier.cs",
+ "src/Cotabby.Core/Support/Session/SuggestionDismissalMemory.cs",
+ "src/Cotabby.Core/Support/SettingsValues.cs",
+ "src/Cotabby.Core/Support/SuggestionTextNormalizer.cs",
+ "src/Cotabby.Core/Support/TrailingDuplicationFilter.cs",
+ "src/Cotabby.Core/Text/EditDistance.cs",
+ "src/Cotabby.Core/Text/Graphemes.cs",
+ "src/Cotabby.Inference/Cotabby.Inference.csproj",
+ "src/Cotabby.Inference/LlamaRuntimeCore.cs",
+ "src/Cotabby.Inference/LlamaRuntimeManager.cs",
+ "src/Cotabby.Inference/LlamaSuggestionEngine.cs",
+ "src/Cotabby.Inference/MemoryPrefix.cs",
+ "src/Cotabby.Inference/ModelDownloadState.cs",
+ "src/Cotabby.Inference/ModelDownloader.cs",
+ "src/Cotabby.Inference/OpenAICompatible/OpenAICompatibleApiClient.cs",
+ "src/Cotabby.Inference/OpenAICompatible/OpenAICompatibleConnectionModel.cs",
+ "src/Cotabby.Inference/OpenAICompatible/OpenAICompatibleEndpointModels.cs",
+ "src/Cotabby.Inference/OpenAICompatible/OpenAICompatibleSuggestionEngine.cs",
+ "src/Cotabby.Inference/PartialStateCheckpoint.cs",
+ "src/Cotabby.Inference/PromptWindow.cs",
+ "src/Cotabby.Win32/AssemblyInfo.cs",
+ "src/Cotabby.Win32/Clipboard/ClipboardFormatPolicy.cs",
+ "src/Cotabby.Win32/Clipboard/ClipboardSwap.cs",
+ "src/Cotabby.Win32/Clipboard/ClipboardTextReader.cs",
+ "src/Cotabby.Win32/Clipboard/RestoredClipboard.cs",
+ "src/Cotabby.Win32/Cotabby.Win32.csproj",
+ "src/Cotabby.Win32/Diagnostics/SystemMetricsSampler.cs",
+ "src/Cotabby.Win32/Focus/CaptureOrder.cs",
+ "src/Cotabby.Win32/Focus/ImeState.cs",
+ "src/Cotabby.Win32/Focus/NativeEdit.cs",
+ "src/Cotabby.Win32/Focus/OverlayOcclusion.cs",
+ "src/Cotabby.Win32/Focus/PrecedingTextReads.cs",
+ "src/Cotabby.Win32/Focus/ProcessNames.cs",
+ "src/Cotabby.Win32/Focus/UiaActiveCaret.cs",
+ "src/Cotabby.Win32/Focus/UiaFocusTracker.cs",
+ "src/Cotabby.Win32/Input/HeldKeys.cs",
+ "src/Cotabby.Win32/Input/HookRouter.cs",
+ "src/Cotabby.Win32/Input/HookWatchdog.cs",
+ "src/Cotabby.Win32/Input/KeyTranslation.cs",
+ "src/Cotabby.Win32/Input/KeyboardHook.cs",
+ "src/Cotabby.Win32/Insertion/ForegroundTarget.cs",
+ "src/Cotabby.Win32/Insertion/KeySender.cs",
+ "src/Cotabby.Win32/Insertion/NotepadEdit.cs",
+ "src/Cotabby.Win32/Insertion/SendInputTextInserter.cs",
+ "src/Cotabby.Win32/Insertion/SyntheticKeys.cs",
+ "src/Cotabby.Win32/Interop/NativeMethods.cs",
+ "src/Cotabby.Win32/Interop/ScreenCaptureNative.cs",
+ "src/Cotabby.Win32/Power/BatterySaverMonitor.cs",
+ "src/Cotabby.Win32/Power/PowerStatus.cs",
+ "src/Cotabby.Win32/Security/DpapiOpenAICompatibleCredentialStore.cs",
+ "src/Cotabby.Win32/Security/DpapiTypingHistoryKeyStore.cs",
+ "src/Cotabby.Win32/Spelling/WindowsSpellChecker.cs",
+ "src/Cotabby.Win32/Text/IcuWordBreaker.cs",
+ "src/Cotabby.Win32/Visual/WindowsScreenTextReader.cs",
+ "tests/Cotabby.Core.Tests/Context/AppSurfaceClassifierTests.cs",
+ "tests/Cotabby.Core.Tests/Context/BrowserAppDetectorTests.cs",
+ "tests/Cotabby.Core.Tests/Context/ClipboardContentDistillerTests.cs",
+ "tests/Cotabby.Core.Tests/Context/ClipboardRelevanceFilterTests.cs",
+ "tests/Cotabby.Core.Tests/Context/OcrTextHygieneTests.cs",
+ "tests/Cotabby.Core.Tests/Context/PromptContextSanitizerOcrTests.cs",
+ "tests/Cotabby.Core.Tests/Context/PromptContextSanitizerTests.cs",
+ "tests/Cotabby.Core.Tests/Context/ScreenContextExcerptTests.cs",
+ "tests/Cotabby.Core.Tests/Context/ScreenContextSourceTests.cs",
+ "tests/Cotabby.Core.Tests/Context/SurfaceContextComposerTests.cs",
+ "tests/Cotabby.Core.Tests/Context/VisualContextExcerptSelectorTests.cs",
+ "tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiCatalogMatcherTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiCatalogTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiPickerModelsTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiPickerPanelLayoutTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiPickerSessionTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiPopularityTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiQueryRunTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiRecentsTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiSynonymCatalogTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiTriggerStateMachineTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiUsageStoreTests.cs",
+ "tests/Cotabby.Core.Tests/Emoji/EmojiVariantResolverTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/CredentialFieldDetectorTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/EditorCapabilityTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/FieldReadsTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/FieldShapeTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/FocusFlickerGateTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/OverlayStylePolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/SecureFieldDetectorTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/SmartComposePolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/TerminalAppDetectorTests.cs",
+ "tests/Cotabby.Core.Tests/History/CotypistExportImporterTests.cs",
+ "tests/Cotabby.Core.Tests/History/TypingHistoryIndexTests.cs",
+ "tests/Cotabby.Core.Tests/History/TypingHistoryPhraseEngineTests.cs",
+ "tests/Cotabby.Core.Tests/History/TypingHistoryPhrasePredictorTests.cs",
+ "tests/Cotabby.Core.Tests/History/TypingHistoryScrubberTests.cs",
+ "tests/Cotabby.Core.Tests/History/TypingHistoryStoreTests.cs",
+ "tests/Cotabby.Core.Tests/Input/ImeCompositionTrackerTests.cs",
+ "tests/Cotabby.Core.Tests/Input/KeyBindingTests.cs",
+ "tests/Cotabby.Core.Tests/Input/KeyClassifierTests.cs",
+ "tests/Cotabby.Core.Tests/Input/KeyHoldTests.cs",
+ "tests/Cotabby.Core.Tests/Input/ManualTime.cs",
+ "tests/Cotabby.Core.Tests/Input/ShortcutConflictTests.cs",
+ "tests/Cotabby.Core.Tests/Input/ShortcutResolverTests.cs",
+ "tests/Cotabby.Core.Tests/Insertion/EditRepairTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/CultureScope.cs",
+ "tests/Cotabby.Core.Tests/Macros/Evaluators/ArithmeticEvaluatorTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/Evaluators/CurrencyEvaluatorTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/Evaluators/DateMacroEvaluatorTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/Evaluators/RandomMacroEvaluatorTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/Evaluators/UnitConversionEvaluatorTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/MacroEngineTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/MacroReferenceCatalogTests.cs",
+ "tests/Cotabby.Core.Tests/Macros/MacroTriggerStateMachineTests.cs",
+ "tests/Cotabby.Core.Tests/Metrics/GpuEngineUsageTests.cs",
+ "tests/Cotabby.Core.Tests/Metrics/MetricSeriesTests.cs",
+ "tests/Cotabby.Core.Tests/Metrics/RequestLogTests.cs",
+ "tests/Cotabby.Core.Tests/Metrics/SystemMetricsStoreTests.cs",
+ "tests/Cotabby.Core.Tests/Models/OnboardingTemplateRecommenderTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/Font/CaretLagPolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/Font/FakeGlyphMeasurer.cs",
+ "tests/Cotabby.Core.Tests/Overlay/Font/FontStackTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/Font/GhostFontResolverTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/Font/GhostFontSizeLimitsTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/Font/HostAdvanceFitTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/Font/HostZoomLadderTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/GhostCardBoundsTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/GhostRowLayoutTests.cs",
+ "tests/Cotabby.Core.Tests/Overlay/OverlayPolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/CurrentWordExtractorTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/ReferenceVocabularyTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/SpellingDictionaryCatalogTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/SpellingLanguageResolverTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/SymSpellCorrectorTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/SymSpellIndexTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/SymSpellTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/TestCorrector.cs",
+ "tests/Cotabby.Core.Tests/Spelling/TypoCaseTransferTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/TypoCorrectionAdvisorTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/TypoGateTests.cs",
+ "tests/Cotabby.Core.Tests/Spelling/WordPrefixIndexTests.cs",
+ "tests/Cotabby.Core.Tests/SuggestionWorkControllerTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/AcceptanceChunkerInsertionTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/AcceptanceChunkerPhraseTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/AcceptanceChunkerWordTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/CompletionFinalizerTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/CompletionNormalizerTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/CoordinatorHarness.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/DoubleTapAcceptanceStateTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/EscapedParagraphTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/Fakes.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/InputDiagnosticTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/LanguageCatalogTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SpacelessSegmenter.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/StreamedGhostTextPolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionAnchorCacheTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionAvailabilityTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorClearedInputTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorContextTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorContinuationTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorDocumentTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorDoubleTapTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorFollowUpTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorGeometryTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorHandoffTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorHistoryTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorImeCaretTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorModelReadyTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorNotepadTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorOrderingTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorParityTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorPinyinTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorPredictAheadTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorPreeditTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorSafetyTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorStreamSafetyTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorTargetTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorTimeoutTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorTypoTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorVisiblePrefixTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorWatchTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorWindowBindingTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorWordEndingTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionEngineRouterTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionMetricsTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionPauseTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionRequestFactoryTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionSessionReconcilerTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionSessionTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/SuggestionSettingsTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/TypingCadenceTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/TypingPredictionTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Acceptance/InsertionSafetyGateTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Output/CompletionContentPolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Output/CompletionSeamGuardTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Output/ContextEchoGuardTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Output/GhostSpaceBoundaryTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Output/SuggestionLengthPolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Output/SuggestionTextNormalizerTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Output/TrailingDuplicationFilterTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Prompting/BaseCompletionPromptRendererTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Prompting/ControlTokenMarkersTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Prompting/PromptSectionBudgetTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Prompting/SignOffCueTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Prompting/StableTextCutTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Prompting/TokenCountEstimatorTests.cs",
+ "tests/Cotabby.Core.Tests/Support/RepetitionGuardTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Request/CaretWordContextTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Request/RequestPolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Runtime/DecodeStopPolicyTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Runtime/TokenHealingBufferTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Runtime/TokenHealingPlanTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Runtime/TokenHealingVocabularyTests.cs",
+ "tests/Cotabby.Core.Tests/Support/Session/SuggestionDismissalMemoryTests.cs",
+ "tests/Cotabby.Core.Tests/Support/SettingsValuesTests.cs",
+ "tests/Cotabby.Inference.Tests/CaptureOrderTests.cs",
+ "tests/Cotabby.Inference.Tests/ClipboardFormatPolicyTests.cs",
+ "tests/Cotabby.Inference.Tests/ClipboardInsertionPolicyTests.cs",
+ "tests/Cotabby.Inference.Tests/ClipboardSwapTests.cs",
+ "tests/Cotabby.Inference.Tests/ClipboardTextReaderTests.cs",
+ "tests/Cotabby.Inference.Tests/Cotabby.Inference.Tests.csproj",
+ "tests/Cotabby.Inference.Tests/DpapiOpenAICompatibleCredentialStoreTests.cs",
+ "tests/Cotabby.Inference.Tests/DpapiTypingHistoryKeyStoreTests.cs",
+ "tests/Cotabby.Inference.Tests/EndpointTestSupport.cs",
+ "tests/Cotabby.Inference.Tests/FactWhenEnvAttribute.cs",
+ "tests/Cotabby.Inference.Tests/FileLoggerProviderTests.cs",
+ "tests/Cotabby.Inference.Tests/ForegroundTargetTests.cs",
+ "tests/Cotabby.Inference.Tests/GhostCardMeasurementTests.cs",
+ "tests/Cotabby.Inference.Tests/HeldKeysTests.cs",
+ "tests/Cotabby.Inference.Tests/HookRouterTests.cs",
+ "tests/Cotabby.Inference.Tests/HookWatchdogTests.cs",
+ "tests/Cotabby.Inference.Tests/InterfaceLanguageTests.cs",
+ "tests/Cotabby.Inference.Tests/KeyTranslationTests.cs",
+ "tests/Cotabby.Inference.Tests/LaunchAtLoginTests.cs",
+ "tests/Cotabby.Inference.Tests/LaunchProfileTests.cs",
+ "tests/Cotabby.Inference.Tests/LlamaRuntimeCoreModelTests.cs",
+ "tests/Cotabby.Inference.Tests/MemoryPrefixTests.cs",
+ "tests/Cotabby.Inference.Tests/ModelCatalogTests.cs",
+ "tests/Cotabby.Inference.Tests/ModelDirectory.cs",
+ "tests/Cotabby.Inference.Tests/ModelDownloaderHttpTests.cs",
+ "tests/Cotabby.Inference.Tests/ModelDownloaderTests.cs",
+ "tests/Cotabby.Inference.Tests/ModelSelectionTests.cs",
+ "tests/Cotabby.Inference.Tests/NativeEditTests.cs",
+ "tests/Cotabby.Inference.Tests/NotepadEditTests.cs",
+ "tests/Cotabby.Inference.Tests/OpenAICompatibleApiClientTests.cs",
+ "tests/Cotabby.Inference.Tests/OpenAICompatibleEndpointConfigurationTests.cs",
+ "tests/Cotabby.Inference.Tests/OpenAICompatibleSuggestionEngineTests.cs",
+ "tests/Cotabby.Inference.Tests/PartialStateReuseTests.cs",
+ "tests/Cotabby.Inference.Tests/PrecedingTextReadsTests.cs",
+ "tests/Cotabby.Inference.Tests/PromptWindowTests.cs",
+ "tests/Cotabby.Inference.Tests/RestoredClipboardTests.cs",
+ "tests/Cotabby.Inference.Tests/SettingsStoreTests.cs",
+ "tests/Cotabby.Inference.Tests/SwitchableFocusTrackerTests.cs",
+ "tests/Cotabby.Inference.Tests/SyntheticKeysTests.cs",
+ "tests/Cotabby.Inference.Tests/ThreadMessageTests.cs",
+ "tests/Cotabby.Inference.Tests/UiaEditableFieldTests.cs",
+ "tests/Cotabby.Inference.Tests/WindowsSpellCheckerTests.cs",
+ "tools/Cotabby.Tools.AppSmoke/Cotabby.Tools.AppSmoke.csproj",
+ "tools/Cotabby.Tools.AppSmoke/Program.cs",
+ "tools/Cotabby.Tools.CoordinatorSmoke/Cotabby.Tools.CoordinatorSmoke.csproj",
+ "tools/Cotabby.Tools.CoordinatorSmoke/Program.cs",
+ "tools/Cotabby.Tools.InferenceSmoke/Cotabby.Tools.InferenceSmoke.csproj",
+ "tools/Cotabby.Tools.InferenceSmoke/Program.cs",
+ "tools/packaging/Build-Packages.ps1",
+ "tools/packaging/Get-PackageVersion.ps1",
+ "tools/packaging/NuGet.config",
+ "tools/packaging/PackageNative.cs",
+ "tools/packaging/Test-PackageDocs.ps1",
+ "tools/packaging/Verify-Packages.ps1",
+ "tools/packaging/installer.nsi"
+]</script>
+<script>
+'use strict';
+const $ = (q, root=document) => root.querySelector(q);
+const $$ = (q, root=document) => Array.from(root.querySelectorAll(q));
+const byId = id => document.getElementById(id);
+const icon = name => '<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
+const esc = v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const files = JSON.parse(byId('paths').textContent);
+const chapters = $$('main article');
+const titleOf = a=>a.dataset.label;
+const names = new Map();
+files.forEach(path=>{let file=path.split('/').pop(); if(!names.has(file))names.set(file,[]);names.get(file).push(path)});
+let data={};
+try{data=JSON.parse(localStorage.getItem('promptverse-guide-v1'))||{}}catch{}
+const done=new Set(Array.isArray(data.done)?data.done:[]);
+const initialResume=chapters.find(a=>a.id===data.last)?.id;
+let active='home', timer;
+const notify=s=>{const n=$('#notice');n.textContent=s;n.className='on';clearTimeout(timer);timer=setTimeout(()=>n.className='',2000)};
+function save(){
+  data.done=[...done];
+  try{localStorage.setItem('promptverse-guide-v1',JSON.stringify(data))}catch{if(!data.warned){data.warned=true;notify('浏览器未允许保存，进度只在本页有效')}}
+}
+function theme(){
+  document.documentElement.dataset.theme=data.dark?'night':'day';
+  $('#mode').innerHTML=icon(data.dark?'sun':'moon');
+  $('#mode').setAttribute('aria-pressed',String(!!data.dark));
+  document.documentElement.style.setProperty('--reading',['','18.5px','20px'][data.size||0]);
+}
+theme();
+$('#mode').onclick=()=>{data.dark=!data.dark;theme();save()};
+$('#size').onclick=()=>{data.size=((data.size||0)+1)%3;theme();save();notify('正文字号 · '+['默认','较大','大'][data.size])};
+let wasClosed=[];
+addEventListener('beforeprint',()=>{wasClosed=$$('details:not([open])');wasClosed.forEach(x=>x.open=true)});
+addEventListener('afterprint',()=>wasClosed.forEach(x=>x.open=false));
+$('#print').onclick=()=>window.print();
+function drawer(open){
+  document.body.classList.toggle('open',open);
+  $('#shade').hidden=!open;
+  $('#menu').setAttribute('aria-expanded',String(open));
+  $('.page').inert=open;
+  if(open) $('#find').focus();else if($('#side').contains(document.activeElement)&&innerWidth<=900) $('#menu').focus();
+}
+$('#menu').onclick=()=>drawer(true);
+$('#shade').onclick=()=>drawer(false);
+function progress(){
+  const n=chapters.filter(a=>done.has(a.id)).length;
+  $('#progressLabel').textContent='已读 '+n+' / '+chapters.length+' 章';
+  $('#read').max=chapters.length;$('#read').value=n;
+  $$('#nav a').forEach(a=>a.classList.toggle('checked',done.has(a.hash.slice(1))));
+  chapters.forEach(a=>{
+    const b=$('.complete',a);b.setAttribute('aria-pressed',String(done.has(a.id)));
+    b.innerHTML=icon('check')+(done.has(a.id)?'已读完 · 点击撤销':'读完这一章');
+  });
+}
+function visit(id){
+  if(location.hash==='#'+id)navigate();else location.hash=id;
+}
+$('#resume').onclick=()=>{
+  let first=chapters.find(a=>!done.has(a.id)&&a.id!=='home');
+  let id=active==='home'&&data.last&&data.last!=='home'&&!done.has(data.last)?data.last:first?.id;
+  if(id===active)id=chapters[chapters.findIndex(a=>a.id===active)+1]?.id;
+  visit(id||'home');
+};
+const jumpMap = [];
+chapters.forEach((a,i)=>{
+  let jumps=$$('h2',a);
+  if (a.id!=='home'){
+    let j=document.createElement('nav');j.className='jump';j.setAttribute('aria-label','本章小节');
+    jumps.forEach((h,k)=>{h.id=a.id+'-s'+k;jumpMap.push({key:h.id,title:h.innerText,parent:a});j.insertAdjacentHTML('beforeend','<a href="#'+h.id+'">'+esc(h.textContent)+'</a>')});
+    $('.intro',a).after(j);
+  }
+  let next=chapters[i+1]||chapters[0],prev=chapters[i-1];
+  a.insertAdjacentHTML('beforeend','<div class="lessonfoot"><button class="complete" aria-pressed="false"></button><div class="gap"></div>'+(prev?'<a class="btn prev" aria-label="上一章" href="#'+prev.id+'">'+icon('back')+'<span>上一章</span></a>':'')+'<a class="btn primary next" href="#'+next.id+'">'+(next.id==='home'?'回到起点':esc(titleOf(next)))+icon('arrow')+'</a></div>');
+  $('.complete',a).onclick=()=>{done.has(a.id)?done.delete(a.id):done.add(a.id);progress();save();notify(done.has(a.id)?'这一章已完成':'已取消完成标记')};
+});
+function line(){
+  const range=document.documentElement.scrollHeight-innerHeight;
+  $('#line').style.width=(range>0?Math.min(100,Math.max(0,scrollY*100/range)):0)+'%';
+}
+function navigate(initial=false){
+  const key=location.hash.slice(1);
+  const target=byId(key);
+  const chapter=target?.closest('article')||chapters[0];
+  active=chapter.id;
+  chapters.forEach(a=>a.hidden=a!==chapter);
+  const navItem=$('#nav a[href="#'+active+'"]');
+  $$('#nav [aria-current]').forEach(a=>a.removeAttribute('aria-current'));
+  navItem.setAttribute('aria-current','page');
+  $('#crumb').textContent=titleOf(chapter);
+  document.title=titleOf(chapter)+' · 提示万物开发手册';
+  if(active!=='home'){data.last=active;save()}
+  drawer(false);
+  const nav=$('#nav');
+  if(navItem.offsetTop<nav.scrollTop+125 || navItem.offsetTop>nav.scrollTop+nav.clientHeight+60)nav.scrollTop=navItem.offsetTop-nav.clientHeight/2-100;
+  if(!initial)$('#main').focus({preventScroll:true});
+  if(target&&target!==chapter&&chapter.contains(target))target.scrollIntoView({block:'start'});
+  else window.scrollTo(0,0);
+  line();
+}
+addEventListener('hashchange',()=>navigate());
+addEventListener('resize',()=>{if(innerWidth>900)drawer(false);line()});
+addEventListener('scroll',line,{passive:true});
+document.addEventListener('click',e=>{let a=e.target.closest('a[href^="#"]');if(a){drawer(false);if(a.hash===location.hash){e.preventDefault();navigate()}}});
+if(initialResume&&!done.has(initialResume)&&initialResume!=='home'){
+  const b=$('#start');b.href='#'+initialResume;b.innerHTML='继续阅读'+icon('arrow');
+}
+async function copy(s,button){
+  const label=button.innerHTML;
+  try{await navigator.clipboard.writeText(s);button.innerHTML=icon('check')+' 已复制';setTimeout(()=>button.innerHTML=label,1500)}
+  catch{
+    const node=button.closest('.snip,.loc')?.querySelector('code');
+    if(node){const range=document.createRange();range.selectNodeContents(node);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);button.textContent='已选中，请按 Ctrl+C';setTimeout(()=>button.innerHTML=label,3000)}
+  }
+}
+$$('pre').forEach(pre=>{
+  const c=$('code',pre),wrap=document.createElement('div');
+  const kind=({'language-powershell':'PowerShell','language-csharp':'C#','language-text':'可复制文本'})[c.className]||'示例';
+  wrap.className='snip';wrap.innerHTML='<header>'+kind+'<button>'+icon('copy')+' 复制</button></header>';
+  pre.before(wrap);wrap.append(pre);
+  const b=$('button',wrap);b.onclick=()=>copy(c.textContent.trimEnd(),b);
+});
+$$('table').forEach(t=>{let w=document.createElement('div');w.className='scroll';t.before(w);w.append(t);if($$('th',t).length>=3){t.classList.add('wide');w.tabIndex=0;w.setAttribute('aria-label','宽表格，可左右滚动')}});
+const rootFile=location.protocol==='file:'&&/\/docs\/handbook\.html$/i.test(location.pathname);
+function locate(paths){
+  $('#palette').close();
+  const d=$('#pathDialog');
+  let block=$('#locations');
+  block.innerHTML='<p class="caption">在 VS Code 打开仓库根目录，按 Ctrl + P，粘贴相对路径并回车。若文件改名，请用 Ctrl + Shift + F 搜类名。</p>';
+  for(const p of paths){
+    const l=document.createElement('div');l.className='loc';
+    l.innerHTML='<code>'+esc(p)+'</code><div class="row"><button class="btn">'+icon('copy')+' 复制路径</button></div>';
+    if(rootFile&&/\.(cs|xaml|csproj|md|ps1|json|props|yml|sln)$/i.test(p)){
+      const a=document.createElement('a');a.className='btn';a.href='vscode://file'+new URL('../'+p,location.href).pathname;a.textContent='在 VS Code 打开';$('.row',l).append(a);
+    }
+    const b=$('button',l);b.onclick=()=>copy(p,b);block.append(l);
+  }
+  d.showModal();
+}
+function pathLinks(){$$('article code:not(pre code)').forEach(c=>{
+  const key=c.textContent,items=files.includes(key)?[key]:names.get(key);
+  if(!items||c.closest('a,button')||c.classList.contains('file'))return;
+  c.classList.add('file');c.setAttribute('role','button');c.tabIndex=0;c.title='定位 '+key;
+  c.onclick=()=>locate(items);c.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();locate(items)}};
+})}
+const topics={'键盘':'keyboard|hook|keyhold|heldkeys|keybinding|keytranslation','输入法':'imecomposition|imecaret|imestate|pinyin','灰字':'ghost|overlay|presentation','焦点':'focus|foregroundtarget|editorcapabilities','采纳':'accept|insertion|continuationkey|keyhold','剪贴板':'clipboard','测试':'tests/','设置':'settings|pane','模型':'model|llama|inference','提示词':'prompt|completionpipeline','诊断':'diagnostic|logger|metric','拼写':'spelling|typo','安全':'secure|credential|safety|security','隐私':'privacy|history|context|credential','端点':'openaicompatible|endpoint|enginerouter','打包':'packaging|workflows','界面':'app/ui/|xaml|language','语言':'language|localization','中文':'chinese|pinyin|cjk','长度':'length|wordrange','流式':'stream','写入':'insertion|inserter|synthetickeys','历史':'history','表情':'emoji','文档':'docs/|readme','快捷键':'shortcut|keybinding|hook','对齐':'alignment|glyph|zoom','分词':'wordbreaker|acceptancechunker'};
+function findFiles(t){
+  let q=t.trim().toLowerCase().replace(/\\/g,'/'),re=Object.hasOwn(topics,q)?new RegExp(topics[q],'i'):null;
+  const m=files.filter(f=>re?re.test(f):q.split(/\s+/).every(w=>f.toLowerCase().includes(w)));
+  const rank=p=>p.toLowerCase().split('/').pop().startsWith(q)?0:p.startsWith('src/')?1:2;
+  return q?m.sort((a,b)=>rank(a)-rank(b)||a.length-b.length):m;
+}
+$('#catalog').innerHTML='<div class="row"><input id="filename" aria-label="在文件清单中搜索" class="field" type="search" placeholder="输入用途或路径，例如「采纳」"><select class="field" id="scope" aria-label="筛选目录"><option value="">所有目录</option>'+['src/Cotabby.App','src/Cotabby.Core','src/Cotabby.Inference','src/Cotabby.Win32','tests','tools','docs'].map(d=>'<option value="'+d+'/">'+d+'</option>').join('')+'</select></div><div class="caption" id="amount" role="status"></div><div id="listing"></div>';
+function catalog(){
+  let m=findFiles($('#filename').value).filter(f=>f.startsWith($('#scope').value));
+  $('#amount').textContent='显示 '+m.length+' / '+files.length+' 个交接文件';
+  $('#listing').innerHTML=m.map(p=>'<button class="fileitem"><span class="path">'+esc(p)+'</span>'+icon('arrow')+'</button>').join('')||'<p>没有匹配。试试输入文件名的一部分或清空目录筛选。</p>';
+  $('#listing').scrollTop=0;
+}
+$('#filename').oninput=catalog;$('#scope').onchange=catalog;
+$('#listing').onclick=e=>{let b=e.target.closest('button');if(b)locate([$('.path',b).textContent])};
+catalog();
+let matches=[],cursor=0;
+function search(){
+  let q=$('#query').value.trim().toLowerCase();
+  const sections=chapters.filter(c=>[titleOf(c),c.dataset.title].some(v=>v.toLowerCase().includes(q))).map(c=>({title:titleOf(c),desc:c.dataset.title,key:c.id}));
+  const sub=jumpMap.filter(h=>h.title.toLowerCase().includes(q)).map(h=>({title:h.title,desc:titleOf(h.parent),key:h.key}));
+  const textHits=chapters.filter(c=>!sections.some(x=>x.key===c.id)&&!sub.some(x=>x.key.startsWith(c.id+'-'))&&[...c.querySelectorAll('p,li,td,code')].some(n=>n.textContent.toLowerCase().includes(q))).map(c=>{
+    const t=Array.from(c.querySelectorAll('p,li,td,code')).find(n=>n.textContent.toLowerCase().includes(q))?.textContent||c.dataset.title;
+    const i=Math.max(t.toLowerCase().indexOf(q)-20,0);
+    return {title:titleOf(c),desc:t.slice(i,i+68),key:c.id};
+  });
+  const fileHits=q?findFiles(q).map(p=>({title:p.split('/').pop(),desc:p,path:p})):[];
+  matches=q?[...sections,...sub,...fileHits.slice(0,10),...textHits,...fileHits.slice(10)].slice(0,70):sections;
+  cursor=0;
+  $('#results').innerHTML=matches.map((item,i)=>'<button data-result="'+i+'" class="'+(!i?'active':'')+'"><strong>'+esc(item.title)+'</strong><span>'+esc(item.desc)+'</span></button>').join('')||'<p class="caption">　没有找到。试试「测试」「采纳」或具体文件名。</p>';$('#results').scrollTop=0;
+}
+function pick(i){let r=matches[i];if(!r)return;$('#palette').close();if(r.path)locate([r.path]);else visit(r.key)}
+function openSearch(){drawer(false);$('#query').value='';search();$('#palette').showModal();$('#query').focus()}
+$('#find').onclick=$('#mobileSearch').onclick=openSearch;$('#query').oninput=search;
+$('#results').onclick=e=>{let b=e.target.closest('button');if(b)pick(+b.dataset.result)};
+$('#query').onkeydown=e=>{
+  if(e.isComposing||!matches.length)return;
+  if(e.key==='Enter'){e.preventDefault();pick(cursor)}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();cursor=(cursor+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length;
+    $$('#results button').forEach((b,i)=>b.classList.toggle('active',i===cursor));$('#results .active').scrollIntoView({block:'nearest'});
+  }
+};
+document.addEventListener('keydown',e=>{
+  if(e.isComposing)return;
+  const shown=$('dialog[open]');
+  if(shown){if(e.key==='Escape'){e.preventDefault();shown.close()}return;}
+  if(e.key==='Escape')drawer(false);
+  if(e.key==='/'&&!e.ctrlKey&&!e.altKey&& !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){e.preventDefault();openSearch()}
+});
+$$('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+$$('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}}));
+
+
+$('#simulator').innerHTML='<h2>先试一次灰字采纳</h2><div class="panel"><div class="panelTop"><i></i>交互示例 · 不连接模型<button class="reset" id="replay">'+icon('reset')+' 重来</button></div><div class="sheet"><div class="type"><b id="typed"></b><span class="cursor"></span><span id="ghost" class="ghost"></span></div><div class="row"><button class="btn primary" id="tab">Tab　收一段</button><button class="btn" id="all">反引号　收全部</button><button class="btn" id="esc">Esc　放弃</button><button class="btn" id="switch">切换窗口</button></div><p class="caption" aria-live="polite" id="status"></p></div></div>';
+const pieces=['，我','打算','去','公园。'];let accepted=0;
+function demo(message,end=false){
+  $('#typed').textContent='周末天气不错'+pieces.slice(0,accepted).join('');
+  $('#ghost').textContent=end?'':pieces.slice(accepted).join('');
+  $('#status').textContent=message;
+  for(let b of $$('#simulator .row button'))b.disabled=end||accepted===pieces.length;
+}
+$('#replay').onclick=()=>{accepted=0;demo('深色是已写入的正文，浅色是候选。点按钮试试，网页不会操作真实窗口或按键。')};
+$('#tab').onclick=()=>{accepted++;demo(accepted===pieces.length?'整句已采纳。点「重来」对比全部采纳。':'刚才只写入了“'+pieces[accepted-1]+'”。剩余灰字还可以放弃。分段是教学示意。')};
+$('#all').onclick=()=>{accepted=pieces.length;demo('模拟全部采纳。本例整段都可见，隐藏在屏幕外的文字不能跟着写入。')};
+$('#esc').onclick=()=>demo('灰字消失，已经接受的文字保留。',true);
+$('#switch').onclick=()=>demo('模拟焦点离开。旧建议失效，新窗口不会收到这段文字。',true);
+$('#replay').click();
+$('#routes').innerHTML=[['setup','第一次打开 C# 项目','装好工具，先跑通一组不需要模型的测试。'],['journey','想弄懂程序怎么工作','跟随一次输入，从拼音上屏走到用户采纳。'],['practice','已经想动手试试','只写一个测试，亲自看它失败再通过。'],['safety','准备接手开发','先弄清三个未通过场景和验收边界。']].map(([id,h,s])=>'<a href="#'+id+'"><strong>'+h+'</strong><span>'+s+'</span>'+icon('arrow')+'</a>').join('');
+const modules={
+ App:['界面和装配','引用 Core、Win32 与 Inference。负责把用户设置、系统能力、引擎和界面连接起来。','App.xaml.cs','AppHost.cs','SettingsPanes.cs'],
+ Win32:['Windows 接口','引用 Core。把操作系统的焦点、按键、输入法和写入能力适配成业务接口。真实系统操作的风险集中在这一层。','UiaFocusTracker.cs','KeyboardHook.cs','SendInputTextInserter.cs'],
+ Inference:['模型运行和网络请求','引用 Core。本地和端点都依赖公共生成契约。先分清模型是否准备好、请求是否被允许。','LlamaRuntimeManager.cs','LlamaSuggestionEngine.cs','OpenAICompatibleApiClient.cs'],
+ Core:['共同规则','不引用其余三个产品项目。定义数据与接口，处理候选、会话、保护和采纳。第一条测试从这里开始。','SuggestionCoordinator.cs','SuggestionLengthPolicy.cs','InputDiagnostics.cs']};
+const node=n=>'<button data-node="'+n+'" class="node">Cotabby.'+n+'</button>';
+const bridge=reverse=>'<svg class="connector" aria-hidden="true" viewBox="0 0 220 34" preserveAspectRatio="none"><path d="'+(reverse?'M40 0v13h140V0M110 13v19m-5-6 5 6 5-6':'M110 0v14H40v18m-5-6 5 6 5-6M110 14h70v18m-5-6 5 6 5-6')+'" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+$('#architecture').innerHTML='<div class="panel"><div class="diagram">'+node('App')+bridge(false)+'<div class="row">'+node('Win32')+node('Inference')+'</div>'+bridge(true)+node('Core')+'<p class="caption">App 还直接引用 Core。点模块查看入口。</p></div><div id="moduleInfo" class="sheet" aria-live="polite"></div></div>';
+$$('[data-node]').forEach(b=>b.onclick=()=>{
+  const [name,detail,...links]=modules[b.dataset.node];
+  $$('[data-node]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+  $('#moduleInfo').innerHTML='<strong>'+name+'</strong><p>'+detail+'</p>'+links.map(p=>'<code>'+p+'</code>').join('　');
+  pathLinks();
+});
+$('[data-node="Core"]').click();
+const steps=[
+ ['输入','输入法还在组词','等确认上屏。拼音候选变化时，原应用的正文可能还没有变化。','ImeCompositionTracker.cs'],
+ ['焦点','文字已经进入宿主','核对当前目标和早期保护状态。原框不合格时，应停止本次工作。','UiaFocusTracker.cs'],
+ ['请求','哪些材料可以送给引擎？','根据用户选择准备上下文，检查本地专属限制，分清正文前缀和尾文。','SuggestionRequestFactory.cs'],
+ ['生成','引擎给出“去公园”','结果还要经过规范化、去重和长度控制。用户新输入可能让旧结果过时。','CompletionPipeline.cs'],
+ ['显示','光标旁出现候选','核实可见长度。此时记事本的原文还不包含这段候选。','SuggestionCoordinator.Presentation.cs'],
+ ['采纳','用户刚按下 Tab','根据按下时的候选与可见前缀确定要接受的部分。过期或撤回要处理原键。','SuggestionCoordinator.Acceptance.cs'],
+ ['写入','最后核实写回目标','只在目标仍可信时执行写入。确认失败后不能盲目再插一次。','SendInputTextInserter.cs']
+];
+$('#trace').innerHTML='<div class="row">'+steps.map((s,i)=>'<button class="choice" data-step="'+i+'">'+(i+1)+' '+s[0]+'</button>').join('')+'</div><div class="panel"><div class="sheet" aria-live="polite" id="traceBody"></div><div class="toolbar"><button id="earlier" class="btn">上一步</button><span class="caption" id="stepCount"></span><button id="later" class="btn primary">下一步</button></div></div>';
+let now=0;
+function step(i){
+  now=i;
+  const s=steps[i];
+  $$('[data-step]').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+  $('#traceBody').innerHTML='<div class="stepTitle">'+s[0]+'阶段</div><h3>'+s[1]+'</h3><p>'+s[2]+'</p><code>'+s[3]+'</code>';
+  $('#stepCount').textContent=(i+1)+' / '+steps.length;$('#earlier').disabled=i===0;$('#later').textContent=i===steps.length-1?'从头看':'下一步';pathLinks();
+}
+$$('[data-step]').forEach((b,i)=>b.onclick=()=>step(i));$('#earlier').onclick=()=>step(now-1);$('#later').onclick=()=>step((now+1)%steps.length);step(0);
+const todo={
+ build:['终端能找到 Cotabby.sln，SDK 版本正确','NuGet 已还原，没有报错','Release 构建成功','筛选到了真正的测试，失败数为 0'],
+ finish:['知道自己所在的分支和本次要解决的一件事','逐文件看过差异，也核对了新文件','跑过受影响的测试，写下跳过与未验证项','没有真实文字、凭据、个人路径、二进制包混入提交','记录了下次从哪里开始和怎样安全回退']
+};
+data.lists=data.lists||{};
+$$('.checklist').forEach(el=>{let name=el.dataset.list;el.innerHTML=todo[name].map((s,i)=>'<label><input type="checkbox" '+(data.lists[name+i]?'checked':'')+'><span>'+s+'</span></label>').join('');$$('input',el).forEach((b,i)=>b.onchange=()=>{data.lists[name+i]=b.checked;save()})});
+$('#redgreen').innerHTML='<div class="panel"><div class="panelTop">教学示意 · 对比断言<div class="gap"></div><button class="reset">查看改正后</button></div><pre></pre></div>';
+function exam(pass){
+  $('#redgreen .panel').classList.toggle('pass',pass);
+  $('#redgreen pre').textContent=pass?'通过 1 项\n预期    周末一起\n实际    周末一起':'失败 1 项 · Assert.Equal\n预期    周末一\n实际    周末一起\n               ↑ 多了一个“起”';
+  $('#redgreen button').textContent=pass?'查看原错误':'查看改正后';
+}
+$('#redgreen button').onclick=()=>exam(!$('#redgreen .panel').classList.contains('pass'));exam(false);
+const reasons=[
+ ['没有请求','NoFocus / ReadOnly / Protected / Excluded','先确认是什么类型的输入框。保护性拒绝应先确认原因，不能改成无条件放行。','SuggestionAvailability.cs'],
+ ['还在组词','Composing / CommitMissing','核实输入法有没有真正上屏。不要用候选窗仍存在时的画面判定生成超时。','SuggestionCoordinator.ImeCaret.cs'],
+ ['模型没答','EngineWaiting / RequestFailed / EmptyResponse','区分正在加载、请求出错、返回空文本。检查本地模型选择与配置，不要贴真实请求体。','SuggestionCoordinator.Prediction.cs'],
+ ['有结果没灰字','Filtered / TargetChanged / NoLayout / Obscured','分别考虑文本过滤、切换焦点、可用空间不足和遮挡。检查这是不是预期撤回。','SuggestionCoordinator.Presentation.cs'],
+ ['按键没写入','KeyReturned / WriteFailed / Unconfirmed','先区分原键已归还、写入失败和写入后无法确认。最后一种不能直接再试一遍。','SuggestionCoordinator.Acceptance.cs']
+];
+$('#diagnose').innerHTML='<div class="row">'+reasons.map((r,i)=>'<button class="choice" data-reason="'+i+'">'+r[0]+'</button>').join('')+'</div><div id="why" class="panel sheet" aria-live="polite"></div>';
+$$('[data-reason]').forEach((b,i)=>b.onclick=()=>{
+  $$('[data-reason]').forEach(x=>x.setAttribute('aria-pressed',String(b===x)));
+  let r=reasons[i];$('#why').innerHTML='<strong>'+r[1]+'</strong><p>'+r[2]+'</p><code>'+r[3]+'</code>';pathLinks();
+});
+$('[data-reason]').click();
+$('#phases').innerHTML=[
+ ['灰字视觉和定位','指定基线验收通过。保留按应用调整、可见范围和遮挡回归。','J 通过'],
+ ['全局输入框兼容','已知敏感输入漏判仍存在。四轮返修已用尽，原判定保持。','Q 未通过'],
+ ['补全质量','以后比较真实可用建议与失败样例。','未启动'],
+ ['双引擎','以后分别验证离线与 API 路由，不跨越隐私边界。','未启动'],
+ ['功能与稳定性','以后确认旧设置兼容、退出、恢复和异常处理。','未启动'],
+ ['性能与资源','在功能冻结后用同一基准比较冷、热和高负载。','未启动'],
+ ['独立总验与发布准备','同一提交、原生架构、完整证据，发布另作决定。','未启动']
+].map((r,i)=>'<div class="phase"><span class="num">'+(i+1)+'</span><div><strong>'+r[0]+'</strong><p>'+r[1]+'</p></div><small>'+r[2]+'</small></div>').join('');
+pathLinks();progress();navigate(true);
+</script>
+</body>
+</html>
