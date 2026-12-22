@@ -52,9 +52,11 @@ public sealed class CompletionNormalizer
     private readonly Lazy<ContextEchoGuard.Prepared> _echo;
     private readonly ContextEchoGuard.Prepared _instruction;
     private readonly SuggestionWordRange? _range;
+    private readonly SuggestionRequest.FilterObservation? _observation;
 
     public CompletionNormalizer(string prompt, SuggestionRequest request)
     {
+        _observation = request.Observation;
         _instruction = ContextEchoGuard.Prepare(request.LanguageInstruction, "");
         _range = request.WordRange;
         _text = new SuggestionNormalizationContext(
@@ -69,7 +71,18 @@ public sealed class CompletionNormalizer
             request.Prefix));
     }
 
-    public SuggestionNormalizationResult Normalize(string raw) => Normalize(raw, preview: false, out _);
+    public SuggestionNormalizationResult Normalize(string raw)
+    {
+        var result = Normalize(raw, preview: false, out _);
+        if (_observation is not null)
+        {
+            // Both engines normalize here. Preview suppression and retraction
+            // do not determine the outcome of the completed request.
+            _observation.Filtered = result.Text.Length == 0 && !string.IsNullOrWhiteSpace(raw)
+                && result.Suppression != CompletionSuppressionReason.EmptyGeneration;
+        }
+        return result;
+    }
 
     private SuggestionNormalizationResult Normalize(string raw, bool preview, out bool pastLimit)
     {

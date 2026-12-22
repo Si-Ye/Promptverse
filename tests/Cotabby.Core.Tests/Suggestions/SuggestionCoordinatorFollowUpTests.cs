@@ -4,6 +4,27 @@ namespace Cotabby.Core.Tests.Suggestions;
 
 public sealed class SuggestionCoordinatorFollowUpTests : CoordinatorHarness
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyAnUncoveredWordPressCanFollowTheExhaustedRequest(bool obscured)
+    {
+        await ShowFirst();
+        Hook.HostKeys.Clear();
+        using (HoldUiCallbacks())
+        {
+            Assert.True(Hook.Hit(Keys.Tab()));
+            Overlay.IsObscured = obscured;
+            Assert.True(Hook.Hit(Keys.Tab()));
+            Overlay.IsObscured = false;
+        }
+        await HoldEnded();
+        await KeysHandled();
+        Assert.Equal(obscured ? "hello there\t" : "hello there second", Focus.Current!.Text);
+        Assert.Equal(obscured ? 1 : 0, Hook.HostKeys.Count(k => k.IsKeyDown && k.Kind == KeyKind.Tab));
+        Assert.Empty(UiFailures);
+    }
+
     private async Task ShowFirst()
     {
         Focus.Focus(Fields.Text("") with { FieldId = "composer", WindowTitle = "Draft Alpha", HelpText = "reply" });

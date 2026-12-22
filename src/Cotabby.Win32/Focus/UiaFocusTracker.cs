@@ -49,6 +49,9 @@ public sealed class UiaFocusTracker : IFocusTracker
 
     public UiaFocusTracker(ILogger<UiaFocusTracker> logger) => _logger = logger;
 
+    public InputDiagnostics? Diagnostics { get; init; }
+    public Func<string, bool>? IsExcludedProcess { get; init; }
+
     public FocusedField? Current => _current.Current;
 
     public event EventHandler<FocusedField?>? FocusChanged;
@@ -167,19 +170,75 @@ public sealed class UiaFocusTracker : IFocusTracker
     {
         snapshot = null;
         elementId = null;
-        if (FocusedElement() is not { } focused) return false;
+        var root = NativeMethods.GetForegroundWindow();
+        uint rootPid = 0;
+        var thread = root == 0 ? 0 : NativeMethods.GetWindowThreadProcessId(root, out rootPid);
+        var keyboard = thread == 0 || rootPid == 0 ? 0 : ImeState.FocusedWindow(thread);
+        if (keyboard == 0 || FocusedElement() is not { } focused)
+        {
+            Diagnostics?.Record(InputSignal.NoFocus);
+            return false;
+        }
         var (element, cached) = focused;
 
         try
         {
             var info = cached ? element.Cached : element.Current;
-            elementId = ReadFieldId(element, info, out var runtimeId);
-            if (!IsEditableField(element, info, cached))
+            if (info.ProcessId <= 0)
             {
+                Diagnostics?.Record(InputSignal.NoFocus);
+                return false;
+            }
+            if (IsExcludedProcess is { } excluded && excluded(ProcessNames.For(info.ProcessId).Process))
+            {
+                Diagnostics?.Record(InputSignal.Excluded);
+                return false;
+            }
+            var id = ReadFieldId(element, info, out var runtimeId);
+            var diagnostic = info.ProcessId == Environment.ProcessId ? null : Diagnostics;
+            if (runtimeId is not { Length: > 0 } && info.NativeWindowHandle == 0)
+            {
+                // A name and role alone cannot identify a virtual editor.
+                diagnostic?.Record(InputSignal.UnsupportedControl);
                 PrimeIfDormantRenderer(info);
                 return false;
             }
-            snapshot = BuildSnapshot(element, info, cached, elementId, runtimeId, readHostText);
+            elementId = $"{info.ProcessId}:{root}:{keyboard}:{info.NativeWindowHandle}:{id}";
+            var eligibility = Eligibility(element, info, cached);
+            if (eligibility != InputSignal.Editor)
+            {
+                diagnostic?.Record(eligibility);
+                // A known denial must not resurrect a previously writable snapshot.
+                if (eligibility is InputSignal.ReadOnly or InputSignal.Protected) elementId = null;
+                if (eligibility == InputSignal.UnsupportedControl) PrimeIfDormantRenderer(info);
+                return false;
+            }
+            snapshot = BuildSnapshot(element, info, cached, elementId, runtimeId, keyboard, readHostText, out bool readOnly);
+            // UIA is cross-process. Never combine the old document with the new
+            // foreground window if focus changed while the provider was replying.
+            if (NativeMethods.GetForegroundWindow() != root
+                || ImeState.FocusedWindow(NativeMethods.GetWindowThreadProcessId(root, out _)) != keyboard
+                || snapshot is not null && snapshot.ForegroundWindowHandle != root.ToInt64())
+            {
+                snapshot = null;
+                elementId = null;
+                diagnostic?.Record(InputSignal.TargetChanged);
+                return false;
+            }
+
+            if (readOnly) elementId = null;
+            if (diagnostic is { Recording: true })
+            {
+                if (readOnly) diagnostic.Record(InputSignal.ReadOnly);
+                else if (snapshot is null) diagnostic.Record(InputSignal.NoText);
+                else if (snapshot.IsSecure) diagnostic.Record(InputSignal.Protected);
+                else
+                {
+                    diagnostic.Record(InputSignal.Editor);
+                    if (readHostText) diagnostic.Record(snapshot.CaretIsEstimated ? InputSignal.NoCaret
+                        : snapshot.CaretSource == CaretGeometrySource.Win32Editor ? InputSignal.NativeCaret : InputSignal.Caret);
+                }
+            }
             return snapshot is not null;
         }
         catch (ElementNotAvailableException) { return false; }
@@ -273,11 +332,12 @@ public sealed class UiaFocusTracker : IFocusTracker
         var request = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full };
         AutomationProperty[] properties =
         [
-            AutomationElement.IsEnabledProperty, AutomationElement.ControlTypeProperty,
+            AutomationElement.IsEnabledProperty, AutomationElement.ControlTypeProperty, AutomationElement.HasKeyboardFocusProperty,
             AutomationElement.ProcessIdProperty, AutomationElement.NameProperty, AutomationElement.HelpTextProperty,
             AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty, AutomationElement.LocalizedControlTypeProperty,
             AutomationElement.BoundingRectangleProperty, AutomationElement.NativeWindowHandleProperty,
-            AutomationElement.ClassNameProperty, AutomationElement.AutomationIdProperty, ValuePattern.IsReadOnlyProperty,
+            AutomationElement.ClassNameProperty, AutomationElement.FrameworkIdProperty, AutomationElement.AutomationIdProperty,
+            ValuePattern.IsReadOnlyProperty,
         ];
         foreach (var property in properties) request.Add(property);
         request.Add(ValuePattern.Pattern);
@@ -289,43 +349,57 @@ public sealed class UiaFocusTracker : IFocusTracker
         cached ? element.TryGetCachedPattern(pattern, out value) : element.TryGetCurrentPattern(pattern, out value);
 
     private static bool IsEditableField(
+        AutomationElement element, AutomationElement.AutomationElementInformation info, bool cached) =>
+        Eligibility(element, info, cached) == InputSignal.Editor;
+
+    private static InputSignal Eligibility(
         AutomationElement element, AutomationElement.AutomationElementInformation info, bool cached)
     {
         try
         {
-            if (!info.IsEnabled) return false;
+            if (!info.IsEnabled) return InputSignal.ReadOnly;
+            if (info.IsPassword) return InputSignal.Protected;
             // IsKeyboardFocusable is not checked. The Windows 11 Notepad document control reports
             // false and still accepts keystrokes.
 
             var ct = info.ControlType;
-            bool isComboBox = ct == ControlType.ComboBox;
-            if (ct != ControlType.Edit && ct != ControlType.Document && ct != ControlType.Pane && !isComboBox)
+            bool custom = ct == ControlType.Custom;
+            if (ct != ControlType.Edit && ct != ControlType.Document && ct != ControlType.Pane
+                && ct != ControlType.ComboBox && !custom)
             {
-                return false;
+                return InputSignal.UnsupportedControl;
             }
+            bool native = ct == ControlType.Edit && info.NativeWindowHandle != 0
+                && new NativeEdit(info.NativeWindowHandle, info.ProcessId).IsStandardEdit();
+            if (native && !NativeEdit.WritableStyle(NativeMethods.GetWindowLong(info.NativeWindowHandle, NativeMethods.GWL_STYLE)))
+                return InputSignal.ReadOnly;
 
             // Read-only fields get no suggestions. Not every editor exposes ValuePattern.
             bool hasValue = TryGetPattern(element, ValuePattern.Pattern, cached, out var raw);
-            if (hasValue && raw is ValuePattern vp && (cached ? vp.Cached : vp.Current).IsReadOnly) return false;
+            bool writable = hasValue && raw is ValuePattern vp && !(cached ? vp.Cached : vp.Current).IsReadOnly;
+            if (hasValue && !writable) return InputSignal.ReadOnly;
 
             // Without TextPattern or ValuePattern there is no text to read. A combo box needs a
             // writable value or text, which a plain drop-down list does not have.
             bool hasText = TryGetPattern(element, TextPattern.Pattern, cached, out raw);
-            if (hasText && raw is TextPattern text && IsReadOnlyDocument(text)) return false;
-            return hasText || hasValue;
+            var readOnly = hasText && raw is TextPattern text ? DocumentReadOnly(text) : null;
+            if (readOnly is true) return InputSignal.ReadOnly;
+            if (custom && (!info.HasKeyboardFocus || !hasText || !writable && readOnly is not false))
+                return InputSignal.UnsupportedControl;
+            return hasText || hasValue || native ? InputSignal.Editor : InputSignal.UnsupportedControl;
         }
-        catch (Exception) { return false; }
+        catch (Exception) { return InputSignal.UnsupportedControl; }
     }
 
-    private static bool IsReadOnlyDocument(TextPattern pattern)
+    private static bool? DocumentReadOnly(TextPattern pattern)
     {
         try
         {
             // RichTextBox and other Document controls may have no ValuePattern. Only an
             // explicit true for the whole range excludes them; mixed/unsupported is unknown.
-            return Attribute(pattern.DocumentRange, TextPattern.IsReadOnlyAttribute) is true;
+            return Attribute(pattern.DocumentRange, TextPattern.IsReadOnlyAttribute) as bool?;
         }
-        catch (Exception) { return false; }
+        catch (Exception) { return null; }
     }
 
     /// <summary>
@@ -333,12 +407,20 @@ public sealed class UiaFocusTracker : IFocusTracker
     /// it. Until then focus lands on the bare renderer pane. Asking that window for its UIA root
     /// wakes the tree, and focus is read again once the page has had time to build it.
     /// </summary>
+    private static unsafe bool IsRendererWindow(nint hwnd, int pid)
+    {
+        if (hwnd == 0 || NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner) == 0 || owner != pid) return false;
+        char* name = stackalloc char[64];
+        int count = NativeMethods.GetClassName(hwnd, name, 64);
+        return new ReadOnlySpan<char>(name, count).SequenceEqual(ChromiumRendererClass);
+    }
+
     private void PrimeIfDormantRenderer(AutomationElement.AutomationElementInformation info)
     {
         if (info.ControlType != ControlType.Pane || info.ClassName != ChromiumRendererClass) return;
         var hwnd = new IntPtr(info.NativeWindowHandle);
-        if (hwnd == IntPtr.Zero) return;
-        if (!BrowserAppDetector.NeedsWebAccessibilityPriming(ProcessNames.For(info.ProcessId).Process)) return;
+        if (!IsRendererWindow(hwnd, info.ProcessId)
+            || NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT) != NativeMethods.GetForegroundWindow()) return;
 
         lock (_primedWindows)
         {
@@ -356,6 +438,7 @@ public sealed class UiaFocusTracker : IFocusTracker
             _logger.LogDebug(ex, "Priming the renderer window failed.");
             return;
         }
+        Diagnostics?.Record(InputSignal.WaitingForAccessibility);
         _logger.LogInformation("Primed a dormant web accessibility tree in {Process}.", info.ProcessId);
         _ = RequeryAfterPrimeAsync();
     }
@@ -373,7 +456,7 @@ public sealed class UiaFocusTracker : IFocusTracker
                 long sequence = _current.Begin();
                 var snap = Capture();
                 if (snap is null) continue;
-                if (_current.Current?.FieldId != snap.FieldId && _current.TryPublish(sequence, snap))
+                if (_current.Current?.IsSameField(snap) != true && _current.TryPublish(sequence, snap))
                 {
                     _current.Deliver(sequence, RaiseFocusChanged);
                 }
@@ -389,26 +472,44 @@ public sealed class UiaFocusTracker : IFocusTracker
 
     private FocusedField? BuildSnapshot(
         AutomationElement element, AutomationElement.AutomationElementInformation info, bool cached, string fieldId,
-        int[]? runtimeId, bool readHostText)
+        int[]? runtimeId, nint keyboard, bool readHostText, out bool readOnly)
     {
+        readOnly = false;
         int pid = info.ProcessId;
         var names = ProcessNames.For(pid);
         string label = info.Name ?? string.Empty;
         string helpText = info.HelpText ?? string.Empty;
-        bool isSecure = info.IsPassword
-            || SecureFieldDetector.IsSecure(label, helpText, info.LocalizedControlType);
+        bool isSecure = info.IsPassword ||
+            SecureFieldDetector.IsProtected(info.AutomationId, label, helpText, info.LocalizedControlType);
+        bool webText = !isSecure && (string.Equals(info.FrameworkId, "Chrome", StringComparison.OrdinalIgnoreCase)
+            || IsRendererWindow(keyboard, pid));
 
         var textPattern = TryGetPattern(element, TextPattern.Pattern, cached, out var rawText)
             ? rawText as TextPattern
             : null;
-        var caret = ReadCaretRange(textPattern);
-        // A secure field's text is never read, whatever marked it secure. Its caret still places the overlay.
-        var (text, caretOffset, hasSelection) = isSecure
-            ? (string.Empty, 0, false)
-            : ReadTextAndCaret(element, cached, textPattern, caret, fieldId);
+        var caret = isSecure ? null : ReadCaretRange(textPattern);
+        if (caret is not null && Attribute(caret, TextPattern.IsReadOnlyAttribute) is true)
+        {
+            readOnly = true;
+            return null;
+        }
+        var native = new NativeEdit(info.NativeWindowHandle, pid);
+        bool standardEdit = !isSecure && !info.IsOffscreen && info.ControlType == ControlType.Edit
+            && info.NativeWindowHandle != 0 && native.IsStandardEdit();
+        // A ValuePattern has no selection. Never use its length as evidence
+        // for an edit: use the bounded native range, or leave the field alone.
+        var range = isSecure ? null : ReadTextAndCaret(textPattern, caret, fieldId);
+        var contents = isSecure ? (string.Empty, 0, false)
+            : range ?? (standardEdit ? native.ReadSelection() : null);
+        if (contents is not { } read) return null;
+        var selection = isSecure ? SelectionSource.Unknown : range is not null
+            ? SelectionSource.AutomationRange : SelectionSource.NativeEdit;
+        bool composing = !isSecure && !info.IsOffscreen && runtimeId is { Length: > 0 }
+            && UiaActiveCaret.IsComposing(runtimeId);
+        var (text, caretOffset, hasSelection) = read;
         var fieldRect = ToScreenRect(info.BoundingRectangle);
         // Only the snapshot used to draw a suggestion reads the more expensive geometry paths.
-        var styleCaret = readHostText && !hasSelection && !isSecure ? caret : null;
+        var styleCaret = readHostText && !hasSelection && range is not null ? caret : null;
         var caretRect = styleCaret is not null && runtimeId is { Length: > 0 }
             ? UiaActiveCaret.Read(runtimeId) : ScreenRect.Empty;
         var source = CaretGeometrySource.UiaActiveCaret;
@@ -426,16 +527,19 @@ public sealed class UiaFocusTracker : IFocusTracker
         if (caretRect.IsEmpty && styleCaret is not null && !sample.LineRect.IsEmpty
             && !TextDirectionDetector.IsRightToLeft(text[Math.Max(0, caretOffset - 64)..caretOffset]))
         {
+            bool finalSpace = !info.IsOffscreen && !composing && info.HasKeyboardFocus
+                && AllowsMeasuredSpace(text, caretOffset, sample.Text, sample.LineRect, fieldRect);
             caretRect = FieldReads.CaretFromAdjacentText(
-                ReadAdjacentRect(styleCaret, before: true), ReadAdjacentRect(styleCaret, before: false), sample.LineRect, fieldRect);
+                ReadAdjacentRect(styleCaret, before: true, finalSpace ? sample.LineRect : default),
+                ReadAdjacentRect(styleCaret, before: false), sample.LineRect, fieldRect);
             if (!caretRect.IsEmpty) source = CaretGeometrySource.UiaAdjacentText;
         }
         var ct = info.ControlType;
-        bool editLike = ct == ControlType.Edit || ct == ControlType.ComboBox;
+        bool editLike = ct == ControlType.Edit || ct == ControlType.ComboBox || ct == ControlType.Custom;
         bool singleLine = FieldShape.IsSingleLine(editLike, fieldRect, caretRect);
         var font = styleCaret is null ? default : ReadHostFont(fieldId, styleCaret, sample.Range);
         string? documentKey = null;
-        if (!isSecure && !info.IsOffscreen && BrowserAppDetector.IsChromiumBrowser(names.Process)
+        if (!isSecure && !info.IsOffscreen && (webText || info.NativeWindowHandle == 0)
             && !TryReadBrowserDocument(element, pid, out documentKey)) return null;
 
         var foreground = NativeMethods.GetForegroundWindow();
@@ -443,6 +547,8 @@ public sealed class UiaFocusTracker : IFocusTracker
         {
             ProcessId = pid,
             ProcessName = names.Process,
+            Capabilities = new EditorCapabilities(selection, webText, composing, standardEdit),
+            KeyboardFocusHandle = keyboard.ToInt64(),
             Text = text,
             CaretOffset = caretOffset,
             CaretRect = caretRect.IsEmpty ? fieldRect : caretRect,
@@ -452,6 +558,8 @@ public sealed class UiaFocusTracker : IFocusTracker
             IsSingleLine = singleLine,
             IsTextFieldRole = editLike && !IsMultiLineEdit(info, singleLine, text),
             IsSecure = isSecure,
+            HostIsPredicting = !isSecure && (ct == ControlType.ComboBox && HasExpandedChoices(element)
+                || standardEdit && native.HasExpandedChoices()),
             IsOffscreen = info.IsOffscreen,
             HasSelection = hasSelection,
             FieldId = fieldId,
@@ -469,10 +577,17 @@ public sealed class UiaFocusTracker : IFocusTracker
             HostFontSizePt = font.SizePt,
             HostFontWeight = font.Weight,
             HostIsItalic = font.Italic,
+            HostHasDarkBackground = font.DarkBackground,
             CaretLineRect = sample.LineRect,
             SampleText = sample.Text,
             SampleWidthPx = sample.WidthPx,
         };
+        if (standardEdit && !hasSelection && caretRect.IsEmpty)
+        {
+            var box = ImeState.EditorCaret(field);
+            if (FieldReads.IsUsableCaret(box, fieldRect))
+                field = field with { CaretRect = box, CaretIsEstimated = false, CaretSource = CaretGeometrySource.Win32Editor };
+        }
         if (caret is not null && caretOffset == 0 && text.Length > 0)
         {
             field = FieldReads.WithoutEmptyWebHint(field, () => ConfirmsValue(element, cached, ""),
@@ -482,7 +597,34 @@ public sealed class UiaFocusTracker : IFocusTracker
         }
         else if (caret is not null && caretOffset > 0 && caretOffset == text.Length - 1)
             field = WithoutExtraWebBreak(element, field, runtimeId);
+        if (styleCaret is not null && field.NativeWindowHandle != 0 && !field.IsOffscreen && !field.CaretIsEstimated)
+        {
+            var system = ImeState.EditorCaret(field);
+            field = WithEditorCaret(field, system);
+            if (!system.IsEmpty && field.CaretSource is CaretGeometrySource.UiaActiveCaret or CaretGeometrySource.UiaSelection
+                && Math.Abs(field.CaretRect.Height - system.Height) > 2)
+                field = FieldReads.WithLineBand(field, system, ReadAdjacentRect(styleCaret, before: true, sample.LineRect));
+        }
         return SmartComposePolicy.Apply(field);
+    }
+
+    // The first RichEdit line can include the document's top padding in both
+    // UIA ranges. Use the focused system caret's vertical extent only when its
+    // insertion column and lower edge corroborate the same UIA position.
+    internal static FocusedField WithEditorCaret(FocusedField field, ScreenRect native)
+    {
+        var uia = field.CaretRect;
+        if (!EditorCapabilities.CanMeasureSystemCaret(field) || field.IsSecure || field.HasSelection || field.IsOffscreen
+            || field.CaretIsEstimated || field.CaretSource == CaretGeometrySource.UiaAdjacentText
+            || native.Height < 6 || native.Width > native.Height
+            || !FieldReads.IsUsableCaret(native, field.FieldRect)
+            || Math.Abs(native.X - uia.X) > 2 || Math.Abs(native.Bottom - uia.Bottom) > 2
+            || native.Y <= uia.Y + 1 || native.Height >= uia.Height) return field;
+        return field with
+        {
+            CaretRect = uia with { Y = native.Y, Height = native.Height },
+            CaretSource = CaretGeometrySource.Win32Editor,
+        };
     }
 
     // Chromium can expose one extra LF after the caret on the last empty line.
@@ -493,7 +635,7 @@ public sealed class UiaFocusTracker : IFocusTracker
         if (field.CaretOffset != field.Text.Length - 1 || !field.Text.EndsWith("\n\n", StringComparison.Ordinal)
             || field.CaretOffset >= PrecedingTextReads.Kept - 1 || field.IsSingleLine || field.HasSelection
             || field.IsSecure || field.IsOffscreen || field.HostIsPredicting || field.FieldId.Length == 0
-            || string.IsNullOrEmpty(field.BrowserDocumentKey) || !BrowserAppDetector.IsChromiumBrowser(field.ProcessName))
+            || string.IsNullOrEmpty(field.BrowserDocumentKey) || !field.Capabilities.WebText)
             return field;
 
         return ReadWebHintDocument(element, field, runtimeId, field.Text.Length + 1) == field.Text
@@ -511,8 +653,10 @@ public sealed class UiaFocusTracker : IFocusTracker
         {
             var fresh = element.GetUpdatedCache(FocusCache);
             var info = fresh.Cached;
-            if (info.ProcessId != field.ProcessId || !runtimeId.AsSpan().SequenceEqual(fresh.GetRuntimeId())
+            if (info.ProcessId <= 0 || info.ProcessId != field.ProcessId || !runtimeId.AsSpan().SequenceEqual(fresh.GetRuntimeId())
                 || info.IsPassword || info.IsOffscreen || !info.IsEnabled || !fresh.Current.HasKeyboardFocus
+                || (info.AutomationId ?? "") != field.AutomationId
+                || SecureFieldDetector.IsProtected(info.AutomationId, info.Name, info.HelpText, info.LocalizedControlType)
                 || (info.Name ?? "") != field.Label || (info.HelpText ?? "") != field.HelpText
                 || !IsEditableField(fresh, info, cached: true)
                 || fresh.GetCachedPattern(TextPattern.Pattern) is not TextPattern pattern
@@ -522,7 +666,6 @@ public sealed class UiaFocusTracker : IFocusTracker
             string prefix = field.PrecedingText;
             if (head.GetText(prefix.Length + 1) != prefix) return null;
             if (prefix.Length != 0 && (info.ControlType != ControlType.Edit
-                || (info.AutomationId ?? "") != field.AutomationId
                 || !TryReadBrowserDocument(fresh, field.ProcessId, out var documentKey)
                 || documentKey != field.BrowserDocumentKey || !ConfirmsValue(fresh, true, prefix)))
                 return null;
@@ -575,35 +718,38 @@ public sealed class UiaFocusTracker : IFocusTracker
     /// </summary>
     private const int BoundedReadParagraphs = 1000;
 
-    /// <summary>Cap of the document read when the host reports no caret.</summary>
-    private const int MaxDocumentChars = 16 * 1024;
-
     /// <summary>A line sample longer than this is not read. Its width says no more than a shorter one.</summary>
     private const int MaxSampleChars = 400;
 
-    /// <summary>The first selection, which is the caret when nothing is selected.</summary>
+    /// <summary>Multiple carets cannot be represented by one insertion point.</summary>
     private static TextPatternRange? ReadCaretRange(TextPattern? textPattern)
     {
         try
         {
-            return textPattern?.GetSelection() is { Length: > 0 } selections ? selections[0] : null;
+            return textPattern?.GetSelection() is { Length: 1 } selections ? selections[0] : null;
         }
         catch (Exception) { return null; }
     }
 
-    private (string text, int caretOffset, bool hasSelection) ReadTextAndCaret(
-        AutomationElement element, bool cached, TextPattern? textPattern, TextPatternRange? selection, string fieldId)
+    private static bool HasExpandedChoices(AutomationElement element)
+    {
+        try
+        {
+            return element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var raw)
+                && raw is ExpandCollapsePattern picker
+                && picker.Current.ExpandCollapseState is ExpandCollapseState.Expanded or ExpandCollapseState.PartiallyExpanded;
+        }
+        catch (ElementNotAvailableException) { return true; }
+    }
+
+    private (string Text, int Offset, bool Selected)? ReadTextAndCaret(
+        TextPattern? textPattern, TextPatternRange? selection, string fieldId)
     {
         // TextPattern is preferred because it gives the caret as a selection.
-        if (textPattern is not null)
+        if (textPattern is not null && selection is not null)
         {
             try
             {
-                if (selection is null)
-                {
-                    return (textPattern.DocumentRange.GetText(MaxDocumentChars), 0, false);
-                }
-
                 bool hasSelection = selection.GetText(1).Length > 0;
                 var (before, after) = ReadAroundSelection(textPattern.DocumentRange, selection, fieldId);
                 return (before + after, before.Length, hasSelection);
@@ -611,14 +757,7 @@ public sealed class UiaFocusTracker : IFocusTracker
             catch (Exception) { /* fall through */ }
         }
 
-        if (TryGetPattern(element, ValuePattern.Pattern, cached, out var rawValue)
-            && rawValue is ValuePattern vp)
-        {
-            string v = vp.Current.Value ?? string.Empty;
-            return (v, v.Length, false); // ValuePattern has no caret, so assume the end.
-        }
-
-        return (string.Empty, 0, false);
+        return null;
     }
 
     /// <summary>
@@ -712,7 +851,7 @@ public sealed class UiaFocusTracker : IFocusTracker
         catch (Exception) { return default; }
     }
 
-    private readonly record struct HostFont(string? Name, double? SizePt, int? Weight, bool? Italic);
+    private readonly record struct HostFont(string? Name, double? SizePt, int? Weight, bool? Italic, bool? DarkBackground);
 
     /// <summary>
     /// Font attributes at the caret, whose empty range carries the formatting new text will get.
@@ -737,7 +876,7 @@ public sealed class UiaFocusTracker : IFocusTracker
             var fromSample = ReadFont(sample);
             font = new HostFont(
                 font.Name ?? fromSample.Name, font.SizePt ?? fromSample.SizePt,
-                font.Weight ?? fromSample.Weight, font.Italic ?? fromSample.Italic);
+                font.Weight ?? fromSample.Weight, font.Italic ?? fromSample.Italic, font.DarkBackground ?? fromSample.DarkBackground);
         }
 
         lock (_readGate)
@@ -755,7 +894,19 @@ public sealed class UiaFocusTracker : IFocusTracker
         double? size = Attribute(range, TextPattern.FontSizeAttribute) is double d && d > 0 ? d : null;
         int? weight = Attribute(range, TextPattern.FontWeightAttribute) is int w && w > 0 ? w : null;
         bool? italic = Attribute(range, TextPattern.IsItalicAttribute) is bool b ? b : null;
-        return new HostFont(string.IsNullOrWhiteSpace(name) ? null : name, size, weight, italic);
+        var dark = DarkBackground(Attribute(range, TextPattern.ForegroundColorAttribute),
+            Attribute(range, TextPattern.BackgroundColorAttribute));
+        return new HostFont(string.IsNullOrWhiteSpace(name) ? null : name, size, weight, italic, dark);
+    }
+
+    // UIA supplies COLORREF values. Reject mixed, automatic or low-contrast
+    // pairs rather than treating a provider's default pair of zeros as black.
+    internal static bool? DarkBackground(object? foreground, object? background)
+    {
+        if (foreground is not int fg || background is not int bg || (uint)fg > 0xffffff || (uint)bg > 0xffffff) return null;
+        static int Luma(int c) => (299 * (c & 255) + 587 * (c >> 8 & 255) + 114 * (c >> 16 & 255)) / 1000;
+        int delta = Luma(fg) - Luma(bg);
+        return Math.Abs(delta) < 64 ? null : delta > 0;
     }
 
     /// <summary>An attribute value, or null when the host reports it as mixed or unsupported.</summary>
@@ -806,7 +957,7 @@ public sealed class UiaFocusTracker : IFocusTracker
         return ScreenRect.Empty;
     }
 
-    private static ScreenRect ReadAdjacentRect(TextPatternRange caret, bool before)
+    private static ScreenRect ReadAdjacentRect(TextPatternRange caret, bool before, ScreenRect finalSpaceLine = default)
     {
         try
         {
@@ -815,12 +966,27 @@ public sealed class UiaFocusTracker : IFocusTracker
             int distance = before ? -1 : 1;
             if (neighbor.MoveEndpointByUnit(endpoint, TextUnit.Character, distance) != distance) return ScreenRect.Empty;
             string text = neighbor.GetText(8);
-            if (string.IsNullOrWhiteSpace(text) || text.Contains('\r') || text.Contains('\n')
-                || TextDirectionDetector.IsRightToLeft(text)) return ScreenRect.Empty;
-            return neighbor.GetBoundingRectangles() is { Length: 1 } rects ? ToScreenRect(rects[0]) : ScreenRect.Empty;
+            if (text.Contains('\r') || text.Contains('\n') || TextDirectionDetector.IsRightToLeft(text)
+                || neighbor.GetBoundingRectangles() is not { Length: 1 } rects) return ScreenRect.Empty;
+            var bounds = ToScreenRect(rects[0]);
+            if (!string.IsNullOrWhiteSpace(text)) return bounds;
+            return text == " " && MeasuredFinalSpace(bounds, finalSpaceLine) ? bounds : ScreenRect.Empty;
         }
         catch (Exception) { return ScreenRect.Empty; }
     }
+
+    // A collapsed range can have no box. The line and the actual trailing space
+    // must independently agree. Never infer an edge from the provider's name.
+    internal static bool AllowsMeasuredSpace(string text, int offset, string? line, ScreenRect bounds, ScreenRect field) =>
+        offset == text.Length && text.EndsWith(' ') && line == text && !string.IsNullOrWhiteSpace(text)
+        && !TextDirectionDetector.IsRightToLeft(text) && FieldReads.ContainsLine(field, bounds);
+
+    // A scrolled Chromium input can omit the collapsed range, yet give the
+    // final space its own measured box. Never infer this from a line alone.
+    internal static bool MeasuredFinalSpace(ScreenRect space, ScreenRect line) =>
+        !space.IsEmpty && !line.IsEmpty && space.Width < line.Width && space.Width <= space.Height
+        && Math.Abs(space.Right - line.Right) <= 1 && Math.Abs(space.Y - line.Y) <= 1
+        && Math.Abs(space.Bottom - line.Bottom) <= 1;
 
     private static ScreenRect ToScreenRect(System.Windows.Rect r) =>
         new(r.X, r.Y, r.Width, r.Height);

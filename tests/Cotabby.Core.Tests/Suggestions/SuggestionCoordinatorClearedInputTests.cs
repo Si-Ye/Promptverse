@@ -11,6 +11,141 @@ public sealed class SuggestionCoordinatorClearedInputTests : CoordinatorHarness
     private const string Old = "我计划下周早点到达公司";
     private const string Answer = "适合一起到附近的公园散步。";
 
+    private static FocusedField Note(string text) => At(text) with
+    {
+        ProcessName = "Notepad", ClassName = "RichEditD2DPT", BrowserDocumentKey = null,
+        IsSingleLine = false, ForegroundWindowHandle = 17, NativeWindowHandle = 18,
+    };
+
+    [Theory]
+    [InlineData("separator", true)]
+    [InlineData("offset", true)]
+    [InlineData("still-composing", false)]
+    [InlineData("wrong-spelling", false)]
+    [InlineData("selection", false)]
+    [InlineData("moved", false)]
+    [InlineData("protected", false)]
+    [InlineData("changed-editor", false)]
+    public async Task LatinCommitWaitsOnlyForItsOwnSpelling(string scenario, bool mayPublish)
+    {
+        await BeginAtZero(Note("t"), start: Note(Old));
+        await SampleSpelling("ianq", Note("tianq"));
+        Hook.Press(Keys.Char('i'));
+        await KeysHandled();
+        var final = Note("tianqi");
+        var pending = Note("tian'qi");
+        var first = scenario switch
+        {
+            "offset" => final with { CaretOffset = 0 },
+            "moved" => final with { CaretOffset = 2 },
+            "wrong-spelling" => Note("ti'anqu"),
+            "selection" => pending with { HasSelection = true },
+            "protected" => pending with { IsSecure = true },
+            "changed-editor" => pending with { NativeWindowHandle = 23 },
+            _ => pending,
+        };
+        int reads = 0;
+        Focus.Replace(final);
+        Focus.ReadSnapshot = _ => first;
+        Focus.ReadLayout = _ => Interlocked.Increment(ref reads) == 1 || scenario == "still-composing" ? first : final;
+        Hook.Press(Keys.Special(KeyKind.Enter, 13));
+        if (mayPublish)
+        {
+            await Settled();
+            Assert.Equal("tianqi", Assert.Single(Engine.Requests).Prefix);
+            Assert.True(reads >= 2);
+        }
+        else
+        {
+            await StaysHidden();
+            Assert.Empty(Engine.Requests);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NotepadRetypeAfterBackspaceRechecksBeforeTheNextOrdinarySample(bool sameEditor)
+    {
+        await BeginAtZero(Note("t"), start: Note(Old));
+        await SampleSpelling("ianqi", Note("tianqi"));
+        Focus.Replace(Note("tianq"));
+        Hook.Press(Keys.Special(KeyKind.Backspace, 8));
+        await KeysHandled();
+        Focus.Replace(sameEditor ? Note("tianqi") : Note("tianqi") with { NativeWindowHandle = 19 });
+        Hook.Press(Keys.Char('i'));
+        await KeysHandled();
+        await Task.Delay(125);
+        Assert.Empty(Engine.Requests);
+        Focus.Replace(Note("天气"));
+        Hook.Press(Keys.Char(' '));
+        if (sameEditor)
+        {
+            await Settled();
+            Assert.Equal("天气", Assert.Single(Engine.Requests).Prefix);
+            Assert.Equal(Answer, Overlay.Text);
+        }
+        else
+        {
+            await StaysHidden();
+            Assert.Empty(Engine.Requests);
+        }
+    }
+
+    [Theory]
+    [InlineData("candidate", true)]
+    [InlineData("enter", true)]
+    [InlineData("wrong-spelling", false)]
+    [InlineData("stationary", false)]
+    [InlineData("different-editor", false)]
+    [InlineData("different-window", false)]
+    [InlineData("first-editor", false)]
+    [InlineData("unrelated", false)]
+    [InlineData("password", false)]
+    [InlineData("readonly-selection", false)]
+    [InlineData("ambiguous", false)]
+    public async Task AReusedNotepadControlRequiresItsOwnCompositionAndCommit(string scenario, bool allowed)
+    {
+        var initial = Note(Old);
+        var first = Note("t");
+        if (scenario == "first-editor") first = first with { NativeWindowHandle = 99 };
+        await BeginAtZero(first, start: initial);
+        // The UIA sample precedes the last key. A stationary caret at commit
+        // remains ambiguous even when the spelling happens to be correct.
+        if (scenario == "stationary") await SampleSpelling("ianqi", Note("tianqi"));
+        else
+        {
+            await SampleSpelling("ianq", Note(scenario == "unrelated" ? "other" : "tianq"));
+            Hook.Press(Keys.Char('i'));
+            await KeysHandled();
+        }
+        var final = Note("天气");
+        Focus.Replace(scenario switch
+        {
+            "enter" or "stationary" => Note("tianqi"),
+            "wrong-spelling" => Note("tianqu"),
+            "different-editor" => final with { NativeWindowHandle = 99 },
+            "different-window" => final with { ForegroundWindowHandle = 20 },
+            "password" => final with { IsSecure = true },
+            "readonly-selection" => final with { HasSelection = true },
+            "ambiguous" => final with { CaretIsEstimated = true },
+            _ => final,
+        });
+        Hook.Press(scenario is "enter" or "wrong-spelling" or "stationary" ? Keys.Special(KeyKind.Enter, 13) : Keys.Char(' '));
+        if (allowed)
+        {
+            await Settled();
+            Assert.Equal(scenario == "enter" ? "tianqi" : "天气", Assert.Single(Engine.Requests).Prefix);
+            Assert.Equal(Answer, Overlay.Text);
+        }
+        else
+        {
+            await StaysHidden();
+            Assert.Empty(Engine.Requests);
+        }
+        Assert.Empty(UiFailures);
+    }
+
     private static FocusedField At(string text) => Fields.Text(text, "chrome", singleLine: true) with
     {
         FieldId = "editor", AutomationId = "wide", Label = "wide", WindowTitle = "Draft A",

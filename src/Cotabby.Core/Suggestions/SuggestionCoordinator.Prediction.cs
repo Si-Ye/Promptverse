@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Cotabby.Core.Context;
 using Cotabby.Core.Focus;
 using Cotabby.Core.Spelling;
 using Cotabby.Core.Support;
@@ -30,7 +31,7 @@ public sealed partial class SuggestionCoordinator
             new PublishWait(_publishBaseline, _expectedDelta, typed, requiresTextChange, _publishAwaitsChange),
             _keySequence, _clock.GetTimestamp(), chineseImeCommit)
         {
-            Epoch = _loadEpoch, Retry = retry, Continuation = _ownership, Pinyin = pinyin,
+            Epoch = _loadEpoch, FocusEpoch = _uiFocusEpoch, Retry = retry, Continuation = _ownership, Pinyin = pinyin,
         };
         // The debounce runs alongside the wait for the host to show the key, not after it.
         LogFailure(_work.Submit(ct => PredictAsync(work, ct), TimeSpan.Zero), "Request " + work.RequestId);
@@ -43,6 +44,7 @@ public sealed partial class SuggestionCoordinator
         string RequestId, SuggestionSettings Settings, PublishWait Wait, long Sequence, long SubmittedAt, bool ChineseImeCommit)
     {
         public long Epoch { get; init; }
+        public long FocusEpoch { get; init; }
         public PendingInput? Retry { get; init; }
         public AcceptKeyOwnership? Continuation { get; init; }
         public PinyinSelection? Pinyin { get; set; }
@@ -75,7 +77,12 @@ public sealed partial class SuggestionCoordinator
                         BeforeCommit = work.ChineseImeCommit ? work.Wait.Baseline : null,
                     };
                 bool waitingForModel = !_engine.IsModelReady;
-                text = await GenerateForAsync(work, field, prediction, stream, ct).ConfigureAwait(false);
+                var observation = Diagnostics.Recording ? new SuggestionRequest.FilterObservation() : null;
+                Diagnostics.Record(InputSignal.Requested);
+                text = await GenerateForAsync(work, field, prediction, stream, ct, observation).ConfigureAwait(false);
+                if (!ct.IsCancellationRequested)
+                    Diagnostics.Record(text.Length != 0 ? InputSignal.Response
+                        : observation?.Filtered == true ? InputSignal.Filtered : InputSignal.EmptyResponse);
                 if (waitingForModel && text.Length == 0) DeferUntilModelReady(work, field, ct);
                 if (stream is not null)
                 {
@@ -106,6 +113,7 @@ public sealed partial class SuggestionCoordinator
         }
         catch (Exception ex)
         {
+            Diagnostics.Record(InputSignal.RequestFailed);
             _logger.LogWarning(ex, "Request {ReqId} failed.", requestId);
         }
         finally
@@ -169,6 +177,7 @@ public sealed partial class SuggestionCoordinator
         long readAt = _clock.GetTimestamp();
         if (gaveUp)
         {
+            Diagnostics.Record(work.ChineseImeCommit ? InputSignal.CommitMissing : InputSignal.NoText);
             // A replacement the host never showed must not be corrected again from the old
             // text. The next real key asks again, and a queued accept is released now.
             _logger.LogDebug("Request {ReqId} abandoned: the edit never showed in the field.", requestId);
@@ -194,6 +203,7 @@ public sealed partial class SuggestionCoordinator
         RecordHistory(field);
         if (field is null)
         {
+            Diagnostics.Record(work.ChineseImeCommit ? InputSignal.CommitMissing : InputSignal.NoFocus);
             _logger.LogDebug("Request {ReqId} skipped: no supported field has focus.", requestId);
             return null;
         }
@@ -210,8 +220,9 @@ public sealed partial class SuggestionCoordinator
                 ? new ClosedField(FocusIdentity(field), readAt)
                 : null;
         });
-        if (field.ImeLanguageId != 0 && _ime.IsComposing)
+        if (field.Capabilities.Composing || field.ImeLanguageId != 0 && _ime.IsComposing)
         {
+            Diagnostics.Record(InputSignal.Composing);
             _logger.LogDebug("Request {ReqId} skipped: the input method is composing.", requestId);
             return null;
         }
@@ -219,25 +230,34 @@ public sealed partial class SuggestionCoordinator
         TrackScreen(field, settings);
         if (SuggestionAvailability.DisabledReason(settings, field) is { } reason)
         {
+            if (Diagnostics.Recording && field.ProcessId != Environment.ProcessId)
+                Diagnostics.Record(SecureFieldDetector.IsProtected(field)
+                    || CredentialFieldDetector.IsCredentialField(field) ? InputSignal.Protected
+                    : field.HasSelection ? InputSignal.Selection : field.IsOffscreen ? InputSignal.Offscreen : InputSignal.Excluded);
             _logger.LogDebug("Request {ReqId} skipped: {Reason}", requestId, reason);
             return null;
         }
         if (field.HostIsPredicting)
         {
+            Diagnostics.Record(InputSignal.HostSuggestion);
             _logger.LogDebug("Request {ReqId} skipped: the app shows its own suggestion.", requestId);
             return null;
         }
         if (!SuggestionAvailability.HasTextToContinue(field))
         {
+            Diagnostics.Record(InputSignal.NoText);
             _logger.LogDebug("Request {ReqId} skipped: nothing to continue.", requestId);
             return null;
         }
 
+        Diagnostics.Record(InputSignal.TextReady);
+        if (work.ChineseImeCommit) Diagnostics.Record(InputSignal.Committed);
         string preceding = field.PrecedingText;
-        if (await HandleTypoAsync(requestId, settings, field, sequence, ct).ConfigureAwait(false)) return null;
+        if (await HandleTypoAsync(requestId, settings, field, sequence, work.FocusEpoch, ct).ConfigureAwait(false)) return null;
         // A completion inside a token would duplicate or splice what follows the caret.
         if (!SuggestionRequestFactory.ShouldGenerate(preceding, field.TrailingText, settings.SuggestWithinWords))
         {
+            Diagnostics.Record(InputSignal.Filtered);
             _logger.LogDebug("Request {ReqId} skipped: the caret is inside a word or token.", requestId);
             return null;
         }
@@ -248,6 +268,7 @@ public sealed partial class SuggestionCoordinator
         }
         if (!_engine.IsReady)
         {
+            Diagnostics.Record(InputSignal.EngineWaiting);
             DeferUntilModelReady(work, field, ct);
             _logger.LogDebug("Request {ReqId} skipped: the engine is not ready.", requestId);
             return null;
@@ -260,6 +281,7 @@ public sealed partial class SuggestionCoordinator
     /// app, a terminal or a password field: it would be closed with no text and nothing selected.
     /// </summary>
     private static bool IsClosedWhateverIsTyped(FocusedField field, SuggestionSettings settings) =>
+        !field.Capabilities.Composing &&
         // Viewport visibility can change without a key or focus event. It is not a stable
         // reason to close this field to future typing after the user scrolls back.
         SuggestionAvailability.DisabledReason(settings, field with { Text = "", CaretOffset = 0, HasSelection = false, IsOffscreen = false })
@@ -288,7 +310,7 @@ public sealed partial class SuggestionCoordinator
     /// <summary>Generates for the field, handing each partial to the lookahead and the stream when there are any.</summary>
     private Task<string> GenerateForAsync(
         PredictionWork work, FocusedField field, TypingPrediction? predicting,
-        PartialStream? streaming, CancellationToken ct)
+        PartialStream? streaming, CancellationToken ct, SuggestionRequest.FilterObservation? observation)
     {
         var (requestId, settings, _, _, _, _) = work;
         Action<string>? onPartial = predicting is null && streaming is null ? null : partial =>
@@ -300,10 +322,11 @@ public sealed partial class SuggestionCoordinator
             if (streaming is not null) QueuePartial(streaming, partial);
         };
         var request = BuildRequest(field, requestId, settings);
-        // Notepad waits for the accepted text to publish before requesting a
+        if (observation is not null) request = request with { Observation = observation };
+        // Bound editing waits for the accepted text to publish before requesting a
         // continuation. It still runs ahead of the user's next input. Preserve
         // the same compatible checkpoint as an earlier local prefetch would.
-        if (work.Continuation is not null && field.IsNotepadDocument && !settings.UsesEndpoint)
+        if (work.Continuation is not null && field.HasBoundDocument && !settings.UsesEndpoint)
             request = request with { IsContinuationPrefetch = true };
         _logger.LogDebug(
             "Request {ReqId} context: screen={Screen} clipboard={Clipboard} history={History} surface={Surface}",
@@ -327,10 +350,15 @@ public sealed partial class SuggestionCoordinator
             return false;
         }
         if (text.Length == 0 && CaretWordContext.UnfinishedWord(field.PrecedingText) is null) return false;
-        if (text.Length > 0 && !CompletionContentPolicy.HasWordContent(text)) return false;
+        if (text.Length > 0 && !CompletionContentPolicy.HasWordContent(text))
+        {
+            Diagnostics.Record(InputSignal.Filtered);
+            return false;
+        }
 
         if (await AwaitDeliveryAsync(requestId, field, prediction, sequence, ct).ConfigureAwait(false) is not { } delivery)
         {
+            Diagnostics.Record(InputSignal.TargetChanged);
             return false;
         }
         var (live, typedAhead, shownAt) = delivery;
@@ -355,6 +383,7 @@ public sealed partial class SuggestionCoordinator
         // An unusable result mid-word may still offer a local word ending.
         if (CompletionFinalizer.Finalize(text, live, settings, _engine.SpacingIsExact, _typos) is not { } visible)
         {
+            if (text.Length != 0) Diagnostics.Record(InputSignal.Filtered);
             _logger.LogInformation("Request {ReqId} dropped by the final presentation checks.", requestId);
             return false;
         }
@@ -386,10 +415,16 @@ public sealed partial class SuggestionCoordinator
         string identity = FocusIdentity(field);
         if (_focusIdentity.Length == 0 || identity == _focusIdentity) return;
         // Only the same field in the same app. Another field changes through a focus event.
-        if (!_focusIdentity.StartsWith($"{field.ProcessId}:{field.FieldId}:", StringComparison.Ordinal)) return;
+        if (!_focusIdentity.StartsWith(ScreenContextSource.EditorPrefix(field), StringComparison.Ordinal)) return;
         // A request that read the field before the current identity was taken may carry the
         // title from before it, and must not switch back to it.
         if (readAt < _identityReadAt) return;
+        lock (_focusGate)
+        {
+            if (!StillFocused(_uiFocusEpoch)) return;
+            _eventTarget = TargetOf(field);
+            _uiFocusEpoch = Interlocked.Increment(ref _focusEpoch);
+        }
         _logger.LogInformation("The focused field's title or placeholder changed.");
         _focusIdentity = identity;
         _identityReadAt = readAt;
@@ -478,7 +513,7 @@ public sealed partial class SuggestionCoordinator
     /// replaced the completion with a suppression, an offer or an automatic fix.
     /// </summary>
     private async Task<bool> HandleTypoAsync(
-        string requestId, SuggestionSettings settings, FocusedField field, long sequence, CancellationToken ct)
+        string requestId, SuggestionSettings settings, FocusedField field, long sequence, long focusEpoch, CancellationToken ct)
     {
         if (_typos is null) return false;
         string preceding = field.PrecedingText;
@@ -498,7 +533,7 @@ public sealed partial class SuggestionCoordinator
                 ct.ThrowIfCancellationRequested();
                 await ApplyCorrectionAsync(
                     new TypoCorrection(decision.Word!, decision.CorrectedWord!), requiresTrailingSpace: true,
-                    field, requestId, keySequence: sequence).ConfigureAwait(false);
+                    field, requestId, focusEpoch, keySequence: sequence).ConfigureAwait(false);
                 return true;
 
             case TypoGateAction.OfferCorrection:
@@ -525,14 +560,19 @@ public sealed partial class SuggestionCoordinator
             if (field is null) return (null, false);
             // A commit can publish its text before the logical offset moves. In that case the
             // preceding text still looks unchanged, but there is already new text to anchor.
+            // A longer replacement in the same native document can satisfy the old
+            // length delta before the space that triggered this request arrives.
+            bool missingSpace = !chineseImeCommit && wait.Typed == ' ' && field.HasBoundDocument
+                && !EndsWithTyped(field.PrecedingText, ' ');
             bool published = chineseImeCommit && wait.Baseline is { } composingIn
                 ? InvalidCommitTarget(composingIn, field) is not null
                     || SuggestionSessionReconciler.ComparisonNormalized(field.Text)
                     != SuggestionSessionReconciler.ComparisonNormalized(composingIn.Text)
-                : HasPublished(field, wait, waited);
+                : !missingSpace && HasPublished(field, wait, waited);
             if (published) return (field, false);
             // Upstream abandons a replacement the host did not show rather than read the old text.
-            if (waited >= HostPublishCeilingMs) return (field, wait.RequiresTextChange && wait.Baseline is not null);
+            if (waited >= HostPublishCeilingMs)
+                return (field, missingSpace || wait.RequiresTextChange && wait.Baseline is not null);
             await Task.Delay(TimeSpan.FromMilliseconds(interval), _clock, ct).ConfigureAwait(false);
             waited += interval;
             interval = HostPublishPollMs;

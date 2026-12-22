@@ -120,7 +120,8 @@ public static partial class CredentialFieldDetector
             int end = at + keyword.Length;
             bool boundaryBefore = at == 0 || !char.IsLetterOrDigit(label[at - 1]);
             bool boundaryAfter = end == label.Length || !char.IsLetterOrDigit(label[end]);
-            if (boundaryBefore && boundaryAfter) return true;
+            if (boundaryBefore && boundaryAfter
+                && !(keyword == "pin" && SecureFieldDetector.PostalPin(label, at))) return true;
             from = end;
         }
     }

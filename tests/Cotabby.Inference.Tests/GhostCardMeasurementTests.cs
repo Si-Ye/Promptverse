@@ -4,11 +4,62 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Cotabby.Core.Focus;
 using Cotabby.Core.Overlay;
+using Cotabby.App.Overlay;
+using Cotabby.Win32.Focus;
 
 namespace Cotabby.Inference.Tests;
 
 public sealed class GhostCardMeasurementTests
 {
+    [Theory]
+    [InlineData(0x171717, 0xffffff, false)]
+    [InlineData(0xf5f5f5, 0x202020, true)]
+    [InlineData(0, 0, null)]
+    [InlineData(0, -1, null)]
+    [InlineData(0x808080, 0x858585, null)]
+    [InlineData(null, 0xffffff, null)]
+    public void OnlyContrastingEditorColorsOverrideTheSystem(int? text, int? background, bool? dark) =>
+        Assert.Equal(dark, UiaFocusTracker.DarkBackground(text, background));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public void TallerHintMustNotPushTextBelowTheInsertionLine(double scale)
+    {
+        var caret = new ScreenRect(-120, -145, 1, 17);
+        double top = GhostOverlayWindow.InlineTop(caret, scale, 18 / scale, 3 / scale, 0);
+        double plain = GhostOverlayWindow.InlineTop(caret, scale, 18 / scale, 0, 0);
+        Assert.Equal(-148, top);
+        Assert.Equal(plain, top + 3);
+        Assert.Equal(top + 2, GhostOverlayWindow.InlineTop(caret, scale, 18 / scale, 3 / scale, 2));
+    }
+
+    [Fact]
+    public void NotepadWithNoSystemCaretNeedsCorroboratingLineAndFontMetrics()
+    {
+        var caret = new ScreenRect(292, 296, 1, 44);
+        var note = new FocusedField
+        {
+            ProcessName = "Notepad", ClassName = "RichEditD2DPT", ProcessId = 1,
+            NativeWindowHandle = 103, ForegroundWindowHandle = 101, KeyboardFocusHandle = 103,
+            Text = "你好", CaretOffset = 2, IsSingleLine = false, IsSecure = false,
+            CaretRect = caret, FieldRect = new(236, 296, 1505, 980),
+            CaretLineRect = new(256, 296, 36, 44), HostFontSizePt = 11,
+        };
+        Assert.Equal(new ScreenRect(292, 316, 1, 24), GhostOverlayWindow.PaddedFirstLine(note, caret, 24.2));
+        Assert.Equal(caret, GhostOverlayWindow.PaddedFirstLine(note, caret, 42));
+        Assert.Equal(caret, GhostOverlayWindow.PaddedFirstLine(note, caret, double.NaN));
+        Assert.Equal(new ScreenRect(292, 316, 1, 24), GhostOverlayWindow.PaddedFirstLine(note with { ProcessName = "other" }, caret, 24));
+        foreach (var changed in new[] { note with { KeyboardFocusHandle = 203 }, note with { HostFontSizePt = null },
+                     note with { CaretSource = CaretGeometrySource.Win32Editor }, note with { CaretLineRect = default },
+                     note with { FieldRect = note.FieldRect with { Y = 250 } },
+                     note with { CaretLineRect = note.CaretLineRect with { X = 284 } } })
+            Assert.Equal(caret, GhostOverlayWindow.PaddedFirstLine(changed, caret, 24));
+    }
+
     [Theory]
     [InlineData(1, 14)]
     [InlineData(1.25, 14)]

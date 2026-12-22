@@ -80,6 +80,8 @@ internal sealed class FakeHook : IKeyboardHook, IKeyInjector
 
     public event EventHandler<KeyEventArgs>? KeyEvent;
 
+    public Func<int, IKeyPressSnapshot?>? CaptureHeldPress { set => _hold.CaptureHeldPress = value; }
+
     /// <summary>
     /// Told about each key that reaches the host, on the input thread, except keys sent with
     /// <see cref="Press"/> that pass straight through: the caller applies those itself.
@@ -178,7 +180,7 @@ internal sealed class FakeHook : IKeyboardHook, IKeyInjector
             ToHost(ev, item.Reported);
             return false;
         }
-        var route = _hold.Arrive(item.Key, item.Source == Source.Replay);
+        var route = _hold.Arrive(item.Key, item.Source == Source.Replay, out var press);
         if (route == KeyRoute.Pass)
         {
             ToHost(ev, item.Reported);
@@ -187,7 +189,7 @@ internal sealed class FakeHook : IKeyboardHook, IKeyInjector
         if (route != KeyRoute.Deliver) return true;
 
         ev = ev with { IsReplay = item.Source == Source.Replay };
-        var args = new KeyEventArgs(ev);
+        var args = new KeyEventArgs(ev) { HeldPress = press };
         _raising = item.Key;
         try
         {
@@ -498,6 +500,14 @@ internal sealed class RecordingOverlay : IOverlayPresenter
     public FocusedField? Field { get; private set; }
 
     public bool RefusePresentation { get; set; }
+    public bool IsObscured { get; set; }
+    public Action? DuringPressCheck { get; set; }
+    public Func<bool> CapturePressVisibility() => () =>
+    {
+        bool visible = !IsObscured;
+        DuringPressCheck?.Invoke();
+        return visible;
+    };
     public double? SingleRowWidth { get; set; }
     public Func<string, int>? MeasurePrefix { get; set; }
     public int? VisiblePrefixLength { get; private set; }
@@ -524,10 +534,12 @@ internal sealed class RecordingOverlay : IOverlayPresenter
 
     /// <summary>When set, the next Hide throws it after clearing the text.</summary>
     public Exception? HideFailure { get; set; }
+    public Action? OnHide { get; set; }
 
     public void Hide()
     {
         Update("");
+        OnHide?.Invoke();
         if (HideFailure is { } failure)
         {
             HideFailure = null;

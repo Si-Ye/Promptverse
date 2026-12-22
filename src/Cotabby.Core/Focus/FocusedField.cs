@@ -88,15 +88,14 @@ public sealed record FocusedField
     /// <summary>The foreground window whose title was read for this snapshot.</summary>
     public long ForegroundWindowHandle { get; init; }
 
-    /// <summary>Identifies a candidate for Notepad-specific checks. It does not authorize a window message.</summary>
-    public bool IsNotepadDocument => ProcessName.Equals("Notepad", StringComparison.OrdinalIgnoreCase)
-        && ClassName.Equals("RichEditD2DPT", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The native keyboard target, including for a virtual UIA editor.</summary>
+    public long KeyboardFocusHandle { get; init; }
 
-    /// <summary>Extra binding required both before writing and when confirming the result.</summary>
-    public bool MatchesNotepadEditor(FocusedField live) => IsNotepadDocument && live.IsNotepadDocument
-        && NativeWindowHandle == live.NativeWindowHandle && ForegroundWindowHandle == live.ForegroundWindowHandle
-        && Label == live.Label && AutomationId == live.AutomationId && ImeLanguageId == live.ImeLanguageId
-        && !live.CaretIsEstimated && FieldReads.IsUsableCaret(FieldReads.NormalizeCaret(live.CaretRect), live.FieldRect);
+    public EditorCapabilities Capabilities { get; init; }
+
+    public bool HasBoundDocument => EditorCapabilities.HasBoundDocument(this);
+    public bool HasWebText => Capabilities.WebText || !string.IsNullOrEmpty(BrowserDocumentKey);
+    public bool MatchesBoundDocument(FocusedField live) => EditorCapabilities.SameDocument(this, live);
 
     /// <summary>The app's name as its publisher gives it, such as "Google Chrome", or empty when unknown.</summary>
     public string AppDisplayName { get; init; } = "";
@@ -127,6 +126,9 @@ public sealed record FocusedField
 
     public bool? HostIsItalic { get; init; }
 
+    /// <summary>Light or dark when the editor exposes contrasting text and background colors.</summary>
+    public bool? HostHasDarkBackground { get; init; }
+
     /// <summary>Bounds of the visual line holding the caret, in physical pixels.</summary>
     public ScreenRect CaretLineRect { get; init; }
 
@@ -137,10 +139,15 @@ public sealed record FocusedField
     public double? SampleWidthPx { get; init; }
 
     /// <summary>True when <paramref name="other"/> is the same field of the same process, whatever its text, title or caret.</summary>
-    public bool IsSameField(FocusedField other) => ProcessId == other.ProcessId && FieldId == other.FieldId;
+    public bool IsSameField(FocusedField other) => ProcessId == other.ProcessId && FieldId == other.FieldId
+        && ForegroundWindowHandle == other.ForegroundWindowHandle
+        && NativeWindowHandle == other.NativeWindowHandle
+        && Capabilities.Selection == other.Capabilities.Selection
+        && Capabilities.WebText == other.Capabilities.WebText
+        && KeyboardFocusHandle == other.KeyboardFocusHandle;
 }
 
-public enum CaretGeometrySource { Unknown, UiaSelection, UiaActiveCaret, UiaAdjacentText }
+public enum CaretGeometrySource { Unknown, UiaSelection, UiaActiveCaret, UiaAdjacentText, Win32Editor, LineBand }
 
 /// <summary>Screen rectangle in physical pixels.</summary>
 public readonly record struct ScreenRect(double X, double Y, double Width, double Height)

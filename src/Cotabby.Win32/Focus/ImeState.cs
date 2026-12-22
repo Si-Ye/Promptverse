@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Cotabby.Core.Focus;
 using Cotabby.Win32.Interop;
 
 namespace Cotabby.Win32.Focus;
@@ -58,6 +59,26 @@ internal static partial class ImeState
         var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
         return thread != 0 && GetGUIThreadInfo(thread, ref info) ? info.hwndFocus : IntPtr.Zero;
     }
+
+    /// <summary>Only use the system caret belonging to the active editor itself.</summary>
+    internal static ScreenRect EditorCaret(FocusedField field)
+    {
+        var editor = (nint)field.NativeWindowHandle;
+        var window = (nint)field.ForegroundWindowHandle;
+        if (editor == 0 || window == 0 || NativeMethods.GetForegroundWindow() != window
+            || NativeMethods.GetAncestor(editor, NativeMethods.GA_ROOT) != window) return default;
+        uint thread = NativeMethods.GetWindowThreadProcessId(editor, out uint pid);
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (thread == 0 || pid != field.ProcessId || !GetGUIThreadInfo(thread, ref info)
+            || info.hwndFocus != editor || info.hwndCaret != editor || info.hwndActive != window) return default;
+        var origin = new NativeMethods.POINT { x = info.rcCaret.Left, y = info.rcCaret.Top };
+        if (!ClientToScreen(editor, ref origin) || NativeMethods.GetForegroundWindow() != window) return default;
+        return new ScreenRect(origin.x, origin.y, info.rcCaret.Width, info.rcCaret.Height);
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ClientToScreen(nint window, ref NativeMethods.POINT point);
 
     private static long? Query(IntPtr imeWindow, int command) =>
         NativeMethods.SendMessageTimeout(

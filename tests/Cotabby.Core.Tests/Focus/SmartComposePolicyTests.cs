@@ -8,6 +8,7 @@ public sealed class SmartComposePolicyTests
     {
         ProcessId = 1,
         ProcessName = process,
+        Capabilities = new(SelectionSource.AutomationRange, WebText: !title.EndsWith("- Notepad")),
         Text = text,
         CaretOffset = caret,
         CaretRect = new ScreenRect(0, 0, 1, 16),
@@ -39,7 +40,7 @@ public sealed class SmartComposePolicyTests
     [Fact]
     public void Apply_CutsGmailsSuggestionAndKeepsTheSignature()
     {
-        var field = SmartComposePolicy.Apply(Gmail("It took a the app\ntab\n\n--\nSam", 10));
+        var field = SmartComposePolicy.Apply(Gmail("It took a the app\ntab\n\n--\nSam", 10, "unknown"));
 
         Assert.True(field.HostIsPredicting);
         Assert.Equal("It took a \n\n--\nSam", field.Text);

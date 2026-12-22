@@ -19,6 +19,23 @@ public sealed class ImeCompositionTrackerTests
     }
 
     [Fact]
+    public void UnicodeInputDoesNotStartACompositionWhileTheChineseLayoutIsActive()
+    {
+        var tracker = Converting(SimplifiedChinese);
+        foreach (char unit in "train车7")
+        {
+            Assert.False(tracker.Key(Char(unit) with { VirtualKey = RawKey.VkPacket }));
+            Assert.False(tracker.IsComposing);
+        }
+        Assert.False(tracker.Key(Char(' ')));
+        tracker.Key(Char('n'));
+        Assert.True(tracker.IsComposing);
+        Assert.False(tracker.Key(Char('i') with { VirtualKey = RawKey.VkPacket }));
+        Assert.True(tracker.IsComposing);
+        Assert.True(tracker.Key(Char(' ')));
+    }
+
+    [Fact]
     public void NothingComposesWithoutAConvertingInputMethod()
     {
         var tracker = new ImeCompositionTracker();

@@ -9,8 +9,22 @@ public sealed partial class SuggestionCoordinator
 {
     private void OnFocusChanged(object? sender, FocusedField? field)
     {
+        bool unavailable = field is null || field.ProcessId <= 0 || field.HasSelection || field.HostIsPredicting
+            || field.IsOffscreen || SecureFieldDetector.IsProtected(field);
+        var next = unavailable ? null : TargetOf(field!);
+        long epoch;
+        lock (_focusGate)
+        {
+            if (next is null || next != _eventTarget)
+                Interlocked.Increment(ref _focusEpoch);
+            _eventTarget = next;
+            epoch = _focusEpoch;
+        }
         Post(() =>
         {
+            if (!StillFocused(epoch)) return;
+            bool interrupted = _uiFocusEpoch != epoch;
+            _uiFocusEpoch = epoch;
             RecordHistory(field);
             int pid = field?.ProcessId ?? 0;
             string previousIdentity = _focusIdentity;
@@ -18,8 +32,7 @@ public sealed partial class SuggestionCoordinator
             if (previousIdentity != _focusIdentity) _unconfirmedAt = -1;
             _identityReadAt = _clock.GetTimestamp();
             _closedField = null;
-            bool unavailable = field is null || field.HasSelection || field.IsSecure || field.HostIsPredicting || field.IsOffscreen;
-            if (previousIdentity != _focusIdentity || unavailable)
+            if (interrupted || previousIdentity != _focusIdentity || unavailable)
             {
                 _ime.Reset();
                 ClearCompositionSnapshot();
@@ -30,14 +43,35 @@ public sealed partial class SuggestionCoordinator
             bool sameHost = pid != 0 && (_focusedPid == 0 || pid == _focusedPid);
             _focusedPid = pid;
             // An unnamed editor can change conversations without changing its process.
-            string fieldId = field?.FieldId ?? "";
             bool sameField = previousIdentity.Length == 0 || previousIdentity == _focusIdentity;
-            if (!unavailable && sameHost && sameField && (_sessionField is null || _sessionField.FieldId == fieldId)) return;
+            if (!interrupted && !unavailable && sameHost && sameField && (_sessionField is null || _sessionField.IsSameField(field!))) return;
             SetPublishBaseline(null);
             CancelSession("focus moved");
             CancelPrefetch();
             _anchors.Clear();
         });
+    }
+
+    // A second down may wait behind the first edit without ever being raised.
+    // Bind it to this frame here, before KeyHold queues the event. Modifier
+    // matching still runs when the preceding modifier events have been delivered.
+    private IKeyPressSnapshot? CaptureHeldPress(int virtualKey)
+    {
+        if (virtualKey == 0) return null;
+        var owner = _ownership;
+        if (_offer is { } offer)
+        {
+            if (offer.AcceptWord.VirtualKey != virtualKey && offer.AcceptAll.VirtualKey != virtualKey) return null;
+            double time = Now();
+            // The first edit may advance the session during the check. Keep
+            // exactly what this key saw; replay validates the current request.
+            return new HeldAcceptance(offer, VisibleWhenPressed(offer), time);
+        }
+        // The previous offer can be retired between the two volatile reads.
+        // Its continuation owner is published before that retirement.
+        owner ??= _ownership;
+        return owner is not null && owner.AcceptWord.VirtualKey == virtualKey && _clock.GetTimestamp() < owner.ExpiresAt
+            ? new HeldContinuation(owner.RequestId, owner.ExpiresAt) : null;
     }
 
     private void OnKeyEvent(object? sender, KeyEventArgs args)
@@ -59,47 +93,106 @@ public sealed partial class SuggestionCoordinator
         // Presentation publishes the new offer before retiring its predecessor's
         // ownership. Read in the opposite order so the handoff has no gap.
         var ownership = _ownership;
-        if (_offer is { } offer)
+        var current = _offer;
+        if (current is null) ownership ??= _ownership;
+        var held = args.HeldPress as HeldAcceptance;
+        // An unbound replay must not acquire a suggestion that appeared later.
+        bool fresh = !ev.IsReplay && args.HeldPress is null;
+        // Only a completed suggestion may pass a word press to its own continuation.
+        // A clipped frame with an unpublished tail still belongs to the same request.
+        string? followUp = args.HeldPress switch
+        {
+            HeldContinuation owner when _clock.GetTimestamp() < owner.ExpiresAt => owner.RequestId,
+            HeldAcceptance { Visible: true } down when down.Offer.AcceptWord.Matches(ev)
+                && Now() - down.PressedAt <= PostExhaustionWindow.TotalSeconds => down.Offer.RequestId,
+            _ => null,
+        };
+        if (current is null && ownership is not null && (fresh || followUp == ownership.RequestId)
+            && ownership.AcceptWord.Matches(ev) && _clock.GetTimestamp() < ownership.ExpiresAt)
+        {
+            args.Suppress = true;
+            QueueContinuationKey(ownership, _hook.BeginHold());
+            return;
+        }
+        if (followUp is not null && current is not null && CanInherit(current, followUp) && current.AcceptWord.Matches(ev))
+        {
+            args.Suppress = true;
+            bool visible = CanSeeOffer(current);
+            PostAccept(current, all: false, isRepeat: true, _hook.BeginHold(), visible, Now(), inherited: true);
+            return;
+        }
+        var offer = held?.Offer ?? (fresh ? current : null);
+        if (offer is not null)
         {
             bool word = offer.AcceptWord.Matches(ev);
             bool all = !word && offer.AcceptAll.Matches(ev);
             if (word || all)
             {
+                // Check the published frame before starting a hold. A cover can
+                // disappear while the dispatcher is busy, or even during BeginHold.
+                double pressedAt = held?.PressedAt ?? Now();
+                bool visible = held is null ? CanSeeOffer(offer)
+                    : held.Visible && current is not null && current.RequestId == offer.RequestId
+                        && current.AcceptWord == offer.AcceptWord && current.AcceptAll == offer.AcceptAll
+                        && CanSeeOffer(current);
                 // Suppressing here is the only way to eat the key before the host sees it.
                 args.Suppress = true;
                 // Upstream inserts inside its event tap, so the next key always lands after the
                 // accepted text. Here the hook holds every key typed from now on until it has.
                 var hold = _hook.BeginHold();
-                PostAccept(offer, all, ev.IsRepeat, hold);
+                PostAccept(offer, all, ev.IsRepeat, hold, visible, pressedAt);
                 return;
             }
-        }
-        else if (ownership is not null
-                 && ownership.AcceptWord.Matches(ev)
-                 && _clock.GetTimestamp() < ownership.ExpiresAt)
-        {
-            args.Suppress = true;
-            QueueContinuationKey(ownership, _hook.BeginHold());
-            return;
         }
 
         if (SynchronizationContext.Current == _ui) HandleEvent(ev);
         else _ui.Post(_handleEvent, ev);
     }
 
-    // Kept out of OnKeyEvent so its locals are not captured, which would allocate on every hook callback.
-    private void PostAccept(Offer offer, bool all, bool isRepeat, IKeyHold hold) => Post(() =>
+    private bool VisibleWhenPressed(Offer offer)
     {
-        if (!all && _session is null && _ownership is { } owner && owner.RequestId == offer.RequestId)
+        try { return StillFocused(offer.FocusEpoch) && offer.VisibleAtPress() && StillFocused(offer.FocusEpoch); }
+        catch (Exception) { return false; }
+    }
+
+    // Reanchoring republishes the offer. Check the request and bindings here;
+    // AcceptablePrefix intersects the two actual frames after any advances.
+    private bool CanSeeOffer(Offer offer) =>
+        VisibleWhenPressed(offer) && _offer is { } current && current.RequestId == offer.RequestId
+        && current.AcceptWord == offer.AcceptWord && current.AcceptAll == offer.AcceptAll;
+
+    // Kept out of OnKeyEvent so its locals are not captured, which would allocate on every hook callback.
+    private void PostAccept(Offer offer, bool all, bool isRepeat, IKeyHold hold, bool visibleAtPress,
+        double pressedAt, bool inherited = false) => Post(() =>
+    {
+        Diagnostics.Record(InputSignal.AcceptPressed);
+        if (!inherited && visibleAtPress && StillFocused(offer.FocusEpoch) && !all
+            && _session is null && _ownership is { } owner && owner.RequestId == offer.RequestId)
         {
             QueueContinuationKey(owner, hold);
             return;
         }
         try
         {
-            if (_session?.RequestId != offer.RequestId)
+            if (!StillFocused(offer.FocusEpoch))
+            {
+                Diagnostics.Record(InputSignal.TargetChanged);
+                GiveBackAcceptKey(hold, "focus left the offered editor");
+            }
+            else if (!visibleAtPress)
+            {
+                Diagnostics.Record(InputSignal.Obscured);
+                GiveBackAcceptKey(hold, "the offer was not visible at key down");
+                if (_session?.RequestId == offer.RequestId)
+                    CancelSession("the offer was covered at key down", remember: false);
+            }
+            else if (_session?.RequestId != offer.RequestId)
                 GiveBackAcceptKey(hold, "the offered request has ended");
-            else Accept(all, isRepeat, hold, offer);
+            else if (inherited && (offer.Link is not { } link || _offer is not { } live
+                || !ReferenceEquals(live.Link, link) || !CanInherit(live, link.ParentId)
+                || AcceptWordKeyFor(_sessionField?.ProcessName) != link.Word))
+                GiveBackAcceptKey(hold, "the continuation was consumed or expired");
+            else Accept(all, isRepeat, hold, offer, pressedAt);
         }
         finally
         {
@@ -137,6 +230,7 @@ public sealed partial class SuggestionCoordinator
         TrackForHostPublish(ev);
         if (HoldsForComposition(ev))
         {
+            Diagnostics.Record(InputSignal.Composing);
             _logger.LogDebug("Key held for the input method (language {Language}, composing {Composing}).", _ime.LanguageId, _ime.IsComposing);
             return;
         }
@@ -245,15 +339,19 @@ public sealed partial class SuggestionCoordinator
             // text into the tracker's snapshot, and a commit that leaves the text as it is would
             // then look like no change at all.
             if (!wasComposing) BeginComposition();
+            bool retyped = false;
             if (_ime.IsChinese && _compositionStart is { IsSecure: false, HasSelection: false })
             {
                 if (ev.Kind == KeyKind.Backspace)
                 {
                     _observedClear = null;
                     _pinyinSteps?.TryPop(out _lastRemoved);
+                    _documentBackspace = _compositionStart.HasBoundDocument && _compositionStart.Text.Length > 0;
                 }
                 else if (ev.Kind == KeyKind.Character)
                 {
+                    retyped = _documentBackspace;
+                    _documentBackspace = false;
                     var steps = _pinyinSteps ??= new Stack<PinyinKeys>();
                     if (steps.Count >= MaxPinyinSteps) ClearCompositionSnapshot();
                     else
@@ -268,14 +366,15 @@ public sealed partial class SuggestionCoordinator
             if (_session is not null) CancelSession("the input method is composing");
             _prediction = null;
             _work.Cancel();
-            ReobserveIme();
+            ReobserveIme(recheckClear: retyped);
             return true;
         }
         var start = _needsClearProof ? null : _compositionStart;
         // Enter explicitly commits Latin text. Space, punctuation and candidate
         // numbers can leave romanized preedit text visible for a few more reads.
-        var pinyin = committed && _ime.IsChinese && ev.Kind == KeyKind.Character
-            ? new PinyinSelection(_pinyinSteps, _lastRemoved, _observedClear is not null) : null;
+        bool nativeEnter = ev.Kind == KeyKind.Enter && _observedClear?.HasBoundDocument == true;
+        var pinyin = committed && _ime.IsChinese && (ev.Kind == KeyKind.Character || nativeEnter)
+            ? new PinyinSelection(_pinyinSteps, _lastRemoved, _observedClear is not null, nativeEnter) : null;
         if (pinyin is { AfterClear: true }) start = _observedClear;
         if (pinyin is not null) _unconfirmedAt = _keySequence;
         ClearCompositionSnapshot();
@@ -295,13 +394,17 @@ public sealed partial class SuggestionCoordinator
     /// </summary>
     /// <remarks>
     /// The focus tracker only reads the whole field, so a burst of composing keys shares one read
-    /// per <see cref="ImeReobserveInterval"/>. Only a possible web clear that raced
-    /// a key gets a single earlier recheck, still off the hook and UI threads.
+    /// per <see cref="ImeReobserveInterval"/>. A raced web clear or a bound document
+    /// correction can advance the pending read without starting a parallel read.
     /// </remarks>
     private void ReobserveIme(bool recheckClear = false)
     {
-        if (_imeReobserving) return;
-        _imeReobserving = true;
+        if (_imeReadWakeup is { } pending)
+        {
+            if (recheckClear) pending.TrySetResult();
+            return;
+        }
+        var wakeup = _imeReadWakeup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         long version = _compositionVersion;
         var wait = recheckClear ? TimeSpan.FromMilliseconds(CommitRetryMs[0])
             : ImeReobserveInterval - _clock.GetElapsedTime(_imeObservedAt);
@@ -311,7 +414,12 @@ public sealed partial class SuggestionCoordinator
             long sequence = -1;
             try
             {
-                if (wait > TimeSpan.Zero) await Task.Delay(wait, _clock).ConfigureAwait(false);
+                if (wait > TimeSpan.Zero)
+                {
+                    var delay = Task.Delay(wait, _clock);
+                    if (await Task.WhenAny(delay, wakeup.Task).ConfigureAwait(false) == wakeup.Task)
+                        await Task.Delay(TimeSpan.FromMilliseconds(CommitRetryMs[0]), _clock).ConfigureAwait(false);
+                }
                 sequence = Interlocked.Read(ref _keySequence);
                 if (!recheckClear || version == Interlocked.Read(ref _compositionVersion))
                     field = _focus.Refresh();
@@ -322,10 +430,15 @@ public sealed partial class SuggestionCoordinator
             }
             Post(() =>
             {
-                _imeReobserving = false;
+                _imeReadWakeup = null;
                 _imeObservedAt = _clock.GetTimestamp();
                 if (_ime.IsComposing && version == _compositionVersion)
                     ObserveClearedInput(field, sequence);
+                // A read already inside UIA when the corrected key arrived cannot
+                // attest to that spelling. Request one new observation before commit.
+                if (_ime.IsComposing && wakeup.Task.IsCompleted && _compositionStart?.HasBoundDocument == true
+                    && (version != _compositionVersion || sequence != _keySequence))
+                    ReobserveIme(recheckClear: true);
                 if (field is not null && FocusIdentity(field) == _focusIdentity) ObserveIme(field.ImeLanguageId);
             });
         });

@@ -16,6 +16,98 @@ namespace Cotabby.Inference.Tests;
 
 public sealed class UiaEditableFieldTests
 {
+    [Fact]
+    public void WpfRequiresAMeasuredSpaceAndTheWholeCurrentLine()
+    {
+        const string text = "The next stop is ";
+        var last = new ScreenRect(1079, 779, 7, 28);
+        var whole = new ScreenRect(910, 779, 176, 28);
+        var editor = new ScreenRect(896, 768, 769, 51);
+        bool Allowed(int offset, string line, ScreenRect field) =>
+            UiaFocusTracker.AllowsMeasuredSpace(text, offset, line, whole, field);
+        Assert.True(Allowed(text.Length, text, editor));
+        Assert.False(Allowed(text.Length - 1, text, editor));
+        Assert.False(Allowed(text.Length, text[1..], editor));
+        Assert.False(Allowed(text.Length, text, default));
+        Assert.False(Allowed(text.Length, text, editor with { X = 999 }));
+        Assert.True(UiaFocusTracker.MeasuredFinalSpace(last, whole));
+        Assert.False(UiaFocusTracker.MeasuredFinalSpace(last with { X = 1070 }, whole));
+    }
+
+    [Theory]
+    [InlineData("Code", "native-edit-context", "ab ", 3, "ab ", true)]
+    [InlineData("Code", "native-edit-context", "ab ", 2, "ab ", false)]
+    [InlineData("Code", "native-edit-context", "ab ", 3, "b ", false)]
+    [InlineData("Code", "native-edit-context", "   ", 3, "   ", false)]
+    [InlineData("Code", "native-edit-context", "abc", 3, "abc", false)]
+    [InlineData("Code", "other", "ab ", 3, "ab ", true)]
+    [InlineData("Unknown", "native-edit-context", "ab ", 3, "ab ", true)]
+    [InlineData("NewEditor", "", "ab ", 3, "ab ", true)]
+    [InlineData("NewEditor", "", "אב ", 3, "אב ", false)]
+    [InlineData("chrome", "", "ab ", 3, "ab ", true)]
+    public void CheckEditorAndCompleteLineBeforeUsingAVisibleSpace(
+        string process, string kind, string text, int offset, string line, bool expected)
+    {
+        var f = PaddedLine with { ProcessName = process, ClassName = kind, Text = text, CaretOffset = offset };
+        Assert.Equal(expected, UiaFocusTracker.AllowsMeasuredSpace(f.Text, f.CaretOffset, line,
+            new(236, 296, 40, 24), f.FieldRect));
+    }
+
+    [Fact]
+    public void TrailingSpaceMustReachTheSameVisibleLineEnd()
+    {
+        var space = new ScreenRect(239, 180, 6, 22);
+        var line = new ScreenRect(164, 180, 81, 22);
+        Assert.True(UiaFocusTracker.MeasuredFinalSpace(space, line));
+        Assert.False(UiaFocusTracker.MeasuredFinalSpace(space, default));
+        Assert.False(UiaFocusTracker.MeasuredFinalSpace(default, line));
+        Assert.False(UiaFocusTracker.MeasuredFinalSpace(line, line));
+        Assert.False(UiaFocusTracker.MeasuredFinalSpace(space with { Y = 202 }, line));
+        Assert.False(UiaFocusTracker.MeasuredFinalSpace(space with { X = 225 }, line));
+    }
+
+    // The first line of the Windows 11 document includes a 20 px top inset at
+    // 125%. The two rectangles refer to the same insertion point.
+    private static readonly FocusedField PaddedLine = new()
+    {
+        ProcessName = "Notepad", ClassName = "RichEditD2DPT", ProcessId = 1,
+        NativeWindowHandle = 42, ForegroundWindowHandle = 17, KeyboardFocusHandle = 42,
+        Text = "今天准备前往 ", CaretOffset = 7, IsSingleLine = false, IsSecure = false,
+        CaretRect = new(369, 296, 1, 44), FieldRect = new(236, 296, 850, 420),
+        CaretSource = CaretGeometrySource.UiaActiveCaret,
+    };
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public void NativeCaretExcludesOnlyTheMeasuredTopPadding(double scale)
+    {
+        var native = new ScreenRect(370, 296 + 16 * scale, 1, Math.Round(19.2 * scale));
+        var f = PaddedLine with { CaretRect = new(369, 296, 1, native.Bottom - 296) };
+        var actual = UiaFocusTracker.WithEditorCaret(f, native);
+        Assert.Equal(CaretGeometrySource.Win32Editor, actual.CaretSource);
+        Assert.Equal(native with { X = 369 }, actual.CaretRect);
+        Assert.Same(actual, UiaFocusTracker.WithEditorCaret(actual, native));
+    }
+
+    [Fact]
+    public void KeepUiaWhenTheTwoCaretsMayNotBeTheSame()
+    {
+        var f = PaddedLine;
+        var valid = new ScreenRect(369, 316, 1, 24);
+        foreach (var r in new[] { ScreenRect.Empty, valid with { X = 373 }, valid with { Y = 340 },
+                     valid with { Width = 80 }, valid with { Y = 338, Height = 2 }, valid with { Height = 10 } })
+            Assert.Same(f, UiaFocusTracker.WithEditorCaret(f, r));
+        Assert.Equal(valid, UiaFocusTracker.WithEditorCaret(f with { ProcessName = "other" }, valid).CaretRect);
+        foreach (var other in new[] { f with { NativeWindowHandle = 0 }, f with { KeyboardFocusHandle = 3 }, f with { ForegroundWindowHandle = 0 },
+                     f with { IsSecure = true }, f with { HasSelection = true }, f with { IsOffscreen = true },
+                     f with { CaretIsEstimated = true }, f with { CaretSource = CaretGeometrySource.UiaAdjacentText } })
+            Assert.Same(other, UiaFocusTracker.WithEditorCaret(other, valid));
+    }
+
     private sealed class TestDocument : StackPanel
     {
         protected override AutomationPeer OnCreateAutomationPeer() => new DocumentPeer(this);
@@ -116,6 +208,7 @@ public sealed class UiaEditableFieldTests
         var ids = element.GetRuntimeId();
         var field = new FocusedField
         {
+            Capabilities = new(SelectionSource.AutomationRange, WebText: true),
             ProcessName = "chrome", ProcessId = Environment.ProcessId, FieldId = id,
             AutomationId = id, Label = "multi", BrowserDocumentKey = documentKey,
             Text = test.Head + test.Tail, CaretOffset = test.Head.Length,
@@ -135,7 +228,7 @@ public sealed class UiaEditableFieldTests
         Assert.Same(field, UiaFocusTracker.WithoutExtraWebBreak(element, field, [-1]));
         foreach (var other in new[]
         {
-            field with { ProcessName = "notepad" }, field with { ProcessId = Environment.ProcessId + 1 },
+            field with { Capabilities = default }, field with { ProcessId = Environment.ProcessId + 1 },
             field with { IsSecure = true }, field with { HasSelection = true }, field with { IsOffscreen = true },
             field with { IsSingleLine = true }, field with { HostIsPredicting = true }, field with { Label = "other" },
             field with { BrowserDocumentKey = null }, field with { BrowserDocumentKey = "other" },
@@ -165,10 +258,13 @@ public sealed class UiaEditableFieldTests
         var field = new FocusedField
         {
             ProcessId = Environment.ProcessId, ProcessName = "chrome", FieldId = "box",
+            AutomationId = "SharedRange-" + name,
+            Capabilities = new(SelectionSource.AutomationRange, WebText: true),
             Text = name[..1], Label = name, CaretOffset = 0, IsSingleLine = true, IsSecure = false,
             CaretRect = new(10, 10, 1, 20), FieldRect = new(0, 0, 200, 32),
         };
         var runtimeId = element.GetRuntimeId();
+        Assert.Null(read.Invoke(null, [element, field with { AutomationId = "replaced" }, runtimeId, limit]));
         var verified = FieldReads.WithoutEmptyWebHint(field,
             () => (bool)confirm.Invoke(null, [element, false, ""])!,
             requested =>

@@ -1,5 +1,8 @@
 namespace Cotabby.Core.Input;
 
+/// <summary>Immutable, in-memory evidence belonging to one queued key down.</summary>
+public interface IKeyPressSnapshot { }
+
 /// <summary>
 /// Global keyboard observer. Events are raised on the hook thread, so handlers must return
 /// quickly and move real work elsewhere.
@@ -12,6 +15,9 @@ public interface IKeyboardHook : IDisposable
     /// kept from the host.
     /// </summary>
     event EventHandler<KeyEventArgs>? KeyEvent;
+
+    /// <summary>Read before a physical down is queued. Never invoked for replays or key ups.</summary>
+    Func<int, IKeyPressSnapshot?>? CaptureHeldPress { set; }
 
     /// <summary>Install the global hook. Idempotent.</summary>
     void Start();
@@ -53,6 +59,9 @@ public sealed class KeyEventArgs : EventArgs
     public KeyEventArgs(KeyboardEvent evt) => Event = evt;
 
     public KeyboardEvent Event { get; }
+
+    /// <summary>The original press, if this event was delayed behind a hold.</summary>
+    public IKeyPressSnapshot? HeldPress { get; init; }
 
     /// <summary>
     /// Set by a handler to consume the event before it reaches the host application. Later

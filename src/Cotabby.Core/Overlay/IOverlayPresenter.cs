@@ -14,6 +14,15 @@ public interface IOverlayPresenter
     /// </summary>
     int? VisiblePrefixLength => null;
 
+    /// <summary>True if another window now covers the caret or displayed inline suggestion.</summary>
+    bool IsObscured => false;
+
+    /// <summary>
+    /// Bind a visibility check to the layout being published. The returned
+    /// function runs on the keyboard thread and must not call UI objects.
+    /// </summary>
+    Func<bool> CapturePressVisibility() => () => !IsObscured;
+
     /// <summary>
     /// Show ghost text at the given screen rect. Replaces any visible text. The field the anchor was
     /// read from, when given, lets the ghost take the host's font. Returns false if the requested

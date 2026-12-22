@@ -23,6 +23,7 @@ public sealed partial class SuggestionCoordinator
     private ClearCheck _clearCheck;
     private FocusedField? _observedClear;
     private bool _needsClearProof;
+    private bool _documentBackspace;
     // A background trigger must not bypass an in-flight or inconclusive commit
     // check. A confirmed read, the next real key or a focus change supersedes it.
     private long _unconfirmedAt = -1;
@@ -37,6 +38,7 @@ public sealed partial class SuggestionCoordinator
         _clearCheck = ClearCheck.Initial;
         _observedClear = null;
         _needsClearProof = false;
+        _documentBackspace = false;
         _pinyinSteps = null;
         _lastRemoved = default;
     }
@@ -92,9 +94,19 @@ public sealed partial class SuggestionCoordinator
     // Never infer a clear from the replacement text seen after pressing Space.
     private void ObserveClearedInput(FocusedField? live, long sequence)
     {
+        // A UIA composition is evidence for the in-flight spelling only. Do not
+        // promote this temporary observation into a candidate for generation.
+        if (live?.Capabilities.Composing == true)
+            live = live with { Capabilities = live.Capabilities with { Composing = false } };
         if (_clearCheck == ClearCheck.Disqualified
-            || _compositionStart is not { Text.Length: > 0, FieldId.Length: > 0, BrowserDocumentKey.Length: > 0 } before
-            || _pinyinSteps is not { Count: > 0 } steps || !BrowserAppDetector.IsChromiumBrowser(before.ProcessName)) return;
+            || _compositionStart is not { Text.Length: > 0, FieldId.Length: > 0 } before
+            || _pinyinSteps is not { Count: > 0 } steps) return;
+        if (before.HasBoundDocument)
+        {
+            ObserveDocumentClear(before, live, steps.Peek(), sequence);
+            return;
+        }
+        if (string.IsNullOrEmpty(before.BrowserDocumentKey)) return;
 
         // A single unit published before the caret moves invalidates the cached
         // draft. It cannot establish an empty baseline, even if the new Han
@@ -166,6 +178,27 @@ public sealed partial class SuggestionCoordinator
         }
     }
 
+    // A replaced document tab can reuse the outer window. Only a complete empty editor
+    // or this composition's exact spelling in the same inner control is evidence.
+    private void ObserveDocumentClear(FocusedField before, FocusedField? live, PinyinKeys keys, long sequence)
+    {
+        if (live is null || before.NativeWindowHandle == 0 || before.ForegroundWindowHandle == 0
+            || before.CaretOffset != before.Text.Length || FocusIdentity(before) != _focusIdentity
+            || InvalidCommitTarget(before, before) is not null || InvalidCommitTarget(before, live) is not null
+            || !before.MatchesBoundDocument(live) || !IsAvailableIn(before) || !IsAvailableIn(live))
+        {
+            _observedClear = null;
+            _clearCheck = ClearCheck.Disqualified;
+            return;
+        }
+        if (live.Text == before.Text && _observedClear is null) return;
+        _observedClear = null;
+        if (sequence != _keySequence || live.CaretOffset != live.Text.Length || keys.Count < 1) return;
+        if (live.Text.Length != 0 && (keys.Count < 2 || !keys.Matches(live.Text)
+            || live.Text.StartsWith(before.Text, StringComparison.Ordinal))) return;
+        _observedClear = live with { Text = "", CaretOffset = 0, SampleText = null, SampleWidthPx = null };
+    }
+
     private static bool SameWebInput(FocusedField before, FocusedField live) =>
         before.ProcessName == live.ProcessName && before.ImeLanguageId == live.ImeLanguageId
         && before.Label == live.Label && before.AutomationId == live.AutomationId;
@@ -193,9 +226,11 @@ public sealed partial class SuggestionCoordinator
 
     // Signatures can justify waiting for another read, never submitting the text.
     // Take ownership of the existing bounded stack until the commit check finishes.
-    private sealed class PinyinSelection(Stack<PinyinKeys>? steps, PinyinKeys removed, bool afterClear)
+    private sealed class PinyinSelection(Stack<PinyinKeys>? steps, PinyinKeys removed, bool afterClear, bool latin = false)
     {
         public bool AfterClear => afterClear;
+        public bool Latin => latin;
+        public bool MatchesSpelling(string text) => steps is { Count: > 0 } && steps.Peek().Matches(text);
         public int Count => steps is { Count: > 0 } ? steps.Peek().Count : 0;
 
         public bool CanWait(ReadOnlySpan<char> pending, int converted)
@@ -286,8 +321,10 @@ public sealed partial class SuggestionCoordinator
             CommitCaret status;
             if (live is null) status = CommitCaret.EmptyRead;
             else if (InvalidCommitTarget(before, live) is { } reason) return Reject(reason);
-            else if (work.Pinyin is { AfterClear: true } && (!SameWebInput(before, live) || !IsAvailableIn(live)))
+            else if (work.Pinyin is { AfterClear: true } && (!SameWebInput(before, live) || !IsAvailableIn(live)
+                || before.HasBoundDocument && !before.MatchesBoundDocument(live)))
                 return Reject("InputChanged");
+            else if (live.Capabilities.Composing) status = CommitCaret.Preedit;
             else if (live.Text.Length == 0) status = CommitCaret.EmptyText;
             else if (live.Text == before.Text && live.CaretOffset == before.CaretOffset) status = CommitCaret.PreviousText;
             else
@@ -299,7 +336,24 @@ public sealed partial class SuggestionCoordinator
                 if (convertedPrefix is not null && !added.Text.StartsWith(convertedPrefix, StringComparison.Ordinal))
                     return Reject("TextChanged");
                 int han = ConvertedHanCount(added);
-                if (work.Pinyin is { } pinyin && han == 0)
+                if (work.Pinyin is { Latin: true } latin)
+                {
+                    if (!latin.MatchesSpelling(added.Text)) return Reject("UnconfirmedLatin");
+                    if (live.CaretOffset != end && live.CaretOffset != before.CaretOffset) return Reject("OffsetChanged");
+                    // The Enter key can arrive while UIA still exposes the IME's
+                    // syllable separators. Only wait for that exact spelling.
+                    // No preedit text can become the prompt, even at the deadline.
+                    if (added.Text.Length != latin.Count)
+                    {
+                        status = CommitCaret.Preedit;
+                    }
+                    else
+                    {
+                        observed ??= live;
+                        status = live.CaretOffset == end ? ImeCaretStatus(before, live) : CommitCaret.OffsetLag;
+                    }
+                }
+                else if (work.Pinyin is { } pinyin && han == 0)
                 {
                     // Repeated romanized text, even when different from the final
                     // key signature, does not prove that conversion has finished.
@@ -392,7 +446,7 @@ public sealed partial class SuggestionCoordinator
 
     private static bool ReplacesComposerBreak(FocusedField before, FocusedField after) =>
         before.SingleBreakValueConfirmed && FieldReads.MayHaveComposerBreak(before)
-        && before.IsSameField(after) && before.ProcessName == after.ProcessName
+        && before.IsSameField(after) && before.ProcessName == after.ProcessName && after.HasWebText
         && !after.Text.AsSpan().EndsWith(before.Text, StringComparison.Ordinal);
 
     private void LogImeCaret(PredictionWork work, FocusedField? field, string first, string outcome, int reads) =>

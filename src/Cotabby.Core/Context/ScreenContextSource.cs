@@ -112,9 +112,15 @@ public sealed partial class ScreenContextSource : IDisposable
     /// </summary>
     public static string IdentityOf(FocusedField field)
     {
-        string identity = $"{field.ProcessId}:{field.FieldId}:{TitleKey(field.WindowTitle)}";
+        string identity = EditorPrefix(field) + TitleKey(field.WindowTitle);
         return field.BrowserDocumentKey is { } key ? $"{identity}:doc:{key}" : identity;
     }
+
+    // The same physical editor may silently navigate to a new document. Its
+    // prefix must include all handles but exclude the title and document key.
+    internal static string EditorPrefix(FocusedField field) =>
+        $"{field.ProcessId}:{field.ForegroundWindowHandle}:{field.NativeWindowHandle}:{field.KeyboardFocusHandle}:" +
+        $"{(int)field.Capabilities.Selection}:{field.Capabilities.WebText}:{field.FieldId.Length}:{field.FieldId}:";
 
     /// <summary>
     /// The title without what changes while the same document or conversation stays open: the

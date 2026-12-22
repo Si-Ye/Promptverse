@@ -46,9 +46,13 @@ public sealed class HookRouter(KeyHold hold)
     /// <param name="mark">Its mark.</param>
     /// <param name="time">Its tick count, for telling auto-repeat from a second press.</param>
     /// <param name="isRepeat">For a key down handed to the handlers, whether it is an auto-repeat.</param>
-    public HookStep Route(in RawKey key, InputMark mark, uint time, out bool isRepeat)
+    public HookStep Route(in RawKey key, InputMark mark, uint time, out bool isRepeat) =>
+        Route(key, mark, time, out isRepeat, out _);
+
+    public HookStep Route(in RawKey key, InputMark mark, uint time, out bool isRepeat, out IKeyPressSnapshot? press)
     {
         isRepeat = false;
+        press = null;
         uint vk = (uint)key.VirtualKey;
         switch (mark)
         {
@@ -64,7 +68,7 @@ public sealed class HookRouter(KeyHold hold)
                 return HeldKeys.IsHeld(vk) ? HookStep.Pass : HookStep.Suppress;
         }
 
-        switch (Hold.Arrive(key, mark == InputMark.Replay))
+        switch (Hold.Arrive(key, mark == InputMark.Replay, out press))
         {
             case KeyRoute.Pass:
                 return HookStep.Pass;

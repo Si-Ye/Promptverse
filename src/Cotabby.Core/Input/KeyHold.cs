@@ -167,11 +167,17 @@ public sealed class KeyHold : IDisposable
         }
     }
 
-    /// <summary>Decides what the hook does with an event. Called on the hook thread, in the order events arrive.</summary>
-    /// <param name="isReplay">True when the event carries the replay mark.</param>
-    public KeyRoute Arrive(in RawKey key, bool isReplay)
+    public Func<int, IKeyPressSnapshot?>? CaptureHeldPress { get; set; }
+
+    public KeyRoute Arrive(in RawKey key, bool isReplay) => Arrive(key, isReplay, out _);
+
+    /// <summary>Keep the original press with its queue entry through recalls, timeouts and replays.</summary>
+    public KeyRoute Arrive(in RawKey key, bool isReplay, out IKeyPressSnapshot? press)
     {
+        press = null;
         if (!isReplay && !_engaged) return KeyRoute.Deliver;
+        // A native visibility check must never hold the queue lock.
+        if (!isReplay && !key.IsKeyUp) press = CaptureHeldPress?.Invoke(key.VirtualKey);
         KeyRoute route;
         bool flush;
         bool deadlinePassed;
@@ -183,7 +189,12 @@ public sealed class KeyHold : IDisposable
                 _logger.LogWarning("An edit held typed keys for longer than {MaxHold}. They go to the host now.", MaxHold);
                 ForceRelease();
             }
-            route = isReplay ? ArriveReplay(out flush) : ArriveTyped(key, out flush);
+            if (isReplay) route = ArriveReplay(key, out flush, out press);
+            else
+            {
+                route = ArriveTyped(key, press, out flush);
+                if (route != KeyRoute.Deliver) press = null;
+            }
         }
         // The timer and the pool can both be late under load. An arriving hook event must
         // release an expired queue itself, retaining replay acknowledgement and key order.
@@ -214,8 +225,9 @@ public sealed class KeyHold : IDisposable
         _timer.Dispose();
     }
 
-    private KeyRoute ArriveReplay(out bool flush)
+    private KeyRoute ArriveReplay(in RawKey key, out bool flush, out IKeyPressSnapshot? press)
     {
+        press = null;
         flush = false;
         // A replay that outlived its wait was given up on, and it is handled as typed.
         if (_flightCount == 0) return KeyRoute.Deliver;
@@ -233,6 +245,7 @@ public sealed class KeyHold : IDisposable
             _items[_start++] = default;
             route = entry.PassThrough ? KeyRoute.Pass
                 : entry.Mark is { Keep: false } mark ? Dropped(mark) : KeyRoute.Deliver;
+            if (route == KeyRoute.Deliver && !key.IsKeyUp && entry.Key == key) press = entry.Press;
         }
 
         if (--_flightCount == 0)
@@ -245,7 +258,7 @@ public sealed class KeyHold : IDisposable
         return route;
     }
 
-    private KeyRoute ArriveTyped(in RawKey key, out bool flush)
+    private KeyRoute ArriveTyped(in RawKey key, IKeyPressSnapshot? press, out bool flush)
     {
         flush = false;
         if (!_engaged) return KeyRoute.Deliver;
@@ -255,7 +268,7 @@ public sealed class KeyHold : IDisposable
             _logger.LogWarning("Too many keys were held behind an edit. A key went to the host unheld.");
             return mark is { Keep: false } unkept ? Dropped(unkept) : KeyRoute.Deliver;
         }
-        _items[_end++] = new Entry(key, mark);
+        _items[_end++] = new Entry(key, mark, Press: press);
         // Held while nothing holds, behind replays that have already come back: it needs a batch of its own.
         flush = _depth == 0 && _flightCount == 0 && !_sending;
         return KeyRoute.Hold;
@@ -520,7 +533,7 @@ public sealed class KeyHold : IDisposable
         _end -= count;
     }
 
-    private readonly record struct Entry(RawKey Key, ReleaseMark? Mark, bool PassThrough = false);
+    private readonly record struct Entry(RawKey Key, ReleaseMark? Mark, bool PassThrough = false, IKeyPressSnapshot? Press = null);
 
     /// <summary>The release of a swallowed key. It is dropped unless the key was given back.</summary>
     private sealed class ReleaseMark

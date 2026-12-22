@@ -44,15 +44,18 @@ public sealed partial class SuggestionCoordinator
             _logger.LogInformation("Request {ReqId} dropped because the user dismissed it here.", requestId);
             return;
         }
-        if (_lastAcceptedTail is { } tail
+        // Only this editor can still be publishing its previous acceptance.
+        if (_lastAcceptedTail is { } tail && tail.Identity == FocusIdentity(field)
             && AcceptanceChunker.IsStaleAcceptanceEcho(completion.Predicted, tail.Text, preceding, tail.PrecedingText))
         {
+            Diagnostics.Record(InputSignal.Filtered);
             _logger.LogInformation("Request {ReqId} dropped as an echo of the last accepted chunk.", requestId);
             return;
         }
         var style = StyleFor(field, correction);
         if (style is null || !_overlay.Show(text, field.CaretRect, style.Value, field))
         {
+            Diagnostics.Record(style is null ? InputSignal.NoCaret : InputSignal.NoLayout);
             ResetAcceptKeyState();
             _logger.LogInformation("Suggestion not shown req={ReqId} reason={Reason}", requestId,
                 style is null ? "no safe caret position for inline text" : "no visible layout at the caret");
@@ -75,10 +78,10 @@ public sealed partial class SuggestionCoordinator
         _sessionPrefetched = false;
         _expectedPreceding = preceding;
         _streaming = streamed;
-        string? continuationOf = correction is null && _ownership is { } previous && MatchesContinuation(previous, field)
-            ? previous.RequestId : null;
-        PublishOffer(continuationOf);
+        PublishOffer(correction is null && _ownership is { } previous && MatchesContinuation(previous, field)
+            ? new Handoff(previous.RequestId, previous.ExpiresAt, previous.AcceptWord) : null);
         if (correction is null) Metrics.RecordShown(latencyMs);
+        Diagnostics.Record(InputSignal.Shown);
         _logger.LogInformation("Suggestion shown req={ReqId} latency={Ms}ms chars={Chars} style={Style}",
             requestId, latencyMs, text.Length, style);
         _logger.LogDebug("Suggestion text req={ReqId} \"{Text}\"", requestId, LogText.Escape(text));
@@ -91,8 +94,8 @@ public sealed partial class SuggestionCoordinator
         // for a different draft can never inherit the user's follow-up Tab.
         if (Interlocked.Exchange(ref _ownership, null) is { Hold: { } held } owned)
         {
-            if (continuationOf == owned.RequestId && _clock.GetTimestamp() < owned.ExpiresAt && _offer is { } offer)
-                PostAccept(offer, all: false, isRepeat: true, held);
+            if (_offer is { } offer && CanInherit(offer, owned.RequestId))
+                PostAccept(offer, all: false, isRepeat: true, held, CanSeeOffer(offer), Now(), inherited: true);
             else ReturnContinuationKey(held);
         }
     }
@@ -157,6 +160,12 @@ public sealed partial class SuggestionCoordinator
                                     PublishOffer();
                                 }
                             }
+                            else if (_overlay.IsObscured)
+                            {
+                                Diagnostics.Record(InputSignal.Obscured);
+                                CancelSession("another window covers the suggestion", remember: false);
+                                current = false;
+                            }
                             else _sessionField = live;
                         }
                         watching.SetResult(current);
@@ -206,7 +215,7 @@ public sealed partial class SuggestionCoordinator
         return before.CaretOffset == before.Text.Length && live.CaretOffset == before.CaretOffset
             && live.Text.Length == before.Text.Length + _pendingInsertChars && live.Text == _expectedPreceding
             && live.Text.StartsWith(before.Text, StringComparison.Ordinal)
-            && BrowserAppDetector.IsChromiumBrowser(before.ProcessName) && before.FieldId.Length > 0
+            && before.HasWebText && before.FieldId.Length > 0
             && !string.IsNullOrEmpty(before.BrowserDocumentKey) && before.IsSameField(live)
             && SameWebInput(before, live) && FocusIdentity(before) == FocusIdentity(live)
             && before.ForegroundWindowHandle == live.ForegroundWindowHandle
@@ -225,7 +234,8 @@ public sealed partial class SuggestionCoordinator
         before.CaretRect != after.CaretRect || before.FieldRect != after.FieldRect
         || before.CaretLineRect != after.CaretLineRect || before.IsSingleLine != after.IsSingleLine
         || before.HostFontName != after.HostFontName || before.HostFontSizePt != after.HostFontSizePt
-        || before.HostFontWeight != after.HostFontWeight || before.HostIsItalic != after.HostIsItalic;
+        || before.HostFontWeight != after.HostFontWeight || before.HostIsItalic != after.HostIsItalic
+        || before.HostHasDarkBackground != after.HostHasDarkBackground;
 
     private bool IsDismissed(FocusedField field, string text) =>
         _dismissals.Suppresses(DismissalScope(field), field.PrecedingText, field.TrailingText, text, Now());
@@ -236,15 +246,23 @@ public sealed partial class SuggestionCoordinator
     private string DrawnPrefix(string visible) =>
         _overlay.VisiblePrefixLength is { } length ? visible[..Math.Clamp(length, 0, visible.Length)] : visible;
 
-    private void PublishOffer(string? continuationOf = null)
+    // Geometry changes, stream growth and a confirming final frame republish
+    // the same session. Only an initial presentation can create a new link.
+    private void PublishOffer() =>
+        PublishOffer(_offer is { } prior && prior.RequestId == _session!.RequestId ? prior.Link : null);
+
+    private void PublishOffer(Handoff? link)
     {
         var settings = _settings;
         var process = _sessionField?.ProcessName;
+        var word = AcceptWordKeyFor(process);
+        if (link is not null && (_sessionOffset != 0 || _sessionAcceptedAny
+            || word != link.Word || _clock.GetTimestamp() >= link.ExpiresAt)) link = null;
         _offer = new Offer(
             _session!.RequestId,
-            AcceptWordKeyFor(process),
+            word,
             ShortcutResolver.AcceptAll(process, settings.ShortcutOverrides, settings.AcceptAll),
-            _sessionOffset, DrawnPrefix(_session.VisibleText), continuationOf);
+            _sessionOffset, DrawnPrefix(_session.VisibleText), link, _overlay.CapturePressVisibility(), _uiFocusEpoch);
     }
 
     private void ClearSession()

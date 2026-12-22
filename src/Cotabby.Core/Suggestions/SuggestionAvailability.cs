@@ -21,6 +21,8 @@ public static class SuggestionAvailability
     /// <summary>Why suggestions are off for this field, or null when they are allowed.</summary>
     public static string? DisabledReason(SuggestionSettings settings, FocusedField field)
     {
+        if (field.ProcessId <= 0 || settings.BlockedApps.Count != 0 && string.IsNullOrWhiteSpace(field.ProcessName))
+            return "The input process could not be verified.";
         // Ghost text over Cotabby's own text boxes is useless and confusing.
         if (field.ProcessId == Environment.ProcessId) return "Cotabby does not suggest in its own windows.";
         if (settings.BlockedApps.Contains(field.ProcessName)) return $"Cotabby is disabled in {field.ProcessName}.";
@@ -31,8 +33,10 @@ public static class SuggestionAvailability
         }
 
         if (field.IsSecure) return "Secure fields are left alone.";
+        if (field.Capabilities.Composing) return "The input method is composing.";
         if (field.IsOffscreen) return "The field is outside the visible viewport.";
-        if (CredentialFieldDetector.IsCredentialField(field)) return CredentialFieldDetector.BlockedReason;
+        if (SecureFieldDetector.IsProtected(field) || CredentialFieldDetector.IsCredentialField(field))
+            return CredentialFieldDetector.BlockedReason;
         if (field.HasSelection) return "Text is selected.";
         return null;
     }

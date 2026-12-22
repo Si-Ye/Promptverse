@@ -33,12 +33,12 @@ public static class OverlayStylePolicy
     {
         // A card still needs a real insertion point. A field-sized estimate can place it in
         // unrelated content, and an off-field anchor is stale after scrolling or moving windows.
-        if (field.IsSecure || field.IsOffscreen || field.CaretIsEstimated
+        if (field.IsSecure || field.IsOffscreen || field.CaretIsEstimated || field.Capabilities.Composing
             || !FieldReads.IsUsableCaret(FieldReads.NormalizeCaret(field.CaretRect), field.FieldRect)) return null;
         if (isCorrection) return OverlayStyle.Correction;
         if (mode == SuggestionDisplayMode.Popup) return OverlayStyle.Popup;
         // A guessed caret or existing text on the same row cannot carry inline ghost text.
-        if (!IsCaretAtEndOfLine(field))
+        if (field.CaretSource == CaretGeometrySource.LineBand || !IsCaretAtEndOfLine(field))
         {
             return mode == SuggestionDisplayMode.Inline ? null : OverlayStyle.Popup;
         }

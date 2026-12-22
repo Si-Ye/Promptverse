@@ -11,7 +11,7 @@ public sealed partial class SuggestionCoordinator
         ReleaseOwnership();
         _ownership = new AcceptKeyOwnership(requestId, AcceptWordKeyFor(field.ProcessName),
             _clock.GetTimestamp() + (long)(PostExhaustionWindow.TotalSeconds * _clock.TimestampFrequency),
-            field, expected);
+            field, expected, _uiFocusEpoch);
         LogFailure(ExpireOwnershipAsync(requestId), "Ending the continuation key wait");
     }
 
@@ -22,22 +22,31 @@ public sealed partial class SuggestionCoordinator
         ReleaseOwnership(requestId);
     }
 
-    private static bool MatchesContinuation(AcceptKeyOwnership owner, FocusedField live) =>
-        TypingPrediction.IsSameCaretPlace(owner.Field, live)
+    private bool MatchesContinuation(AcceptKeyOwnership owner, FocusedField live) =>
+        StillFocused(owner.FocusEpoch) && TypingPrediction.IsSameCaretPlace(owner.Field, live)
         && SuggestionSessionReconciler.IsPublished(owner.Expected, live.PrecedingText);
+
+    private bool CanInherit(Offer offer, string parentId) =>
+        StillFocused(offer.FocusEpoch) && offer.Link is { } link && offer.ContinuationOf == parentId && offer.Offset == 0
+        && offer.AcceptWord == link.Word && _clock.GetTimestamp() < link.ExpiresAt;
 
     // Attach the key on the hook thread. Presentation, cancellation and expiry compete
     // for the same immutable record. Only the winner can consume or return its hold.
     private void QueueContinuationKey(AcceptKeyOwnership owner, IKeyHold hold)
     {
+        if (!StillFocused(owner.FocusEpoch))
+        {
+            ReturnContinuationKey(hold);
+            return;
+        }
         var queued = owner with { Hold = hold };
         if (owner.Hold is not null || !ReferenceEquals(Interlocked.CompareExchange(ref _ownership, queued, owner), owner))
         {
             // The UI may have published this exact successor while BeginHold was
             // collecting the key. Only that offer can inherit the pending press.
             if (owner.Hold is null && _clock.GetTimestamp() < owner.ExpiresAt
-                && _offer is { } offer && offer.ContinuationOf == owner.RequestId)
-                PostAccept(offer, all: false, isRepeat: true, hold);
+                && _offer is { } offer && CanInherit(offer, owner.RequestId))
+                PostAccept(offer, all: false, isRepeat: true, hold, CanSeeOffer(offer), Now(), inherited: true);
             else ReturnContinuationKey(hold);
             return;
         }

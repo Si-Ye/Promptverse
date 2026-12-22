@@ -82,6 +82,8 @@ public sealed class KeyboardHook : IKeyboardHook
 
     public event EventHandler<KeyEventArgs>? KeyEvent;
 
+    public Func<int, IKeyPressSnapshot?>? CaptureHeldPress { set => _hold.CaptureHeldPress = value; }
+
     public IKeyHold BeginHold() =>
         _hold.Begin(_raising && Environment.CurrentManagedThreadId == _hookManagedThreadId ? _raisingKey : null);
 
@@ -343,7 +345,7 @@ public sealed class KeyboardHook : IKeyboardHook
             }
 
             var raw = new RawKey((int)data.vkCode, (int)data.scanCode, isUp, (data.flags & LLKHF_EXTENDED) != 0);
-            switch (_router.Route(raw, mark, data.time, out bool isRepeat))
+            switch (_router.Route(raw, mark, data.time, out bool isRepeat, out var press))
             {
                 case HookStep.Pass:
                     return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
@@ -366,7 +368,7 @@ public sealed class KeyboardHook : IKeyboardHook
                 IsReplay = mark == InputMark.Replay,
             };
 
-            var args = new KeyEventArgs(evt);
+            var args = new KeyEventArgs(evt) { HeldPress = press };
             _raisingKey = raw;
             _raising = true;
             try

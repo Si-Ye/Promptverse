@@ -58,6 +58,24 @@ public sealed class SuggestionCoordinatorDoubleTapTests : CoordinatorHarness
         Assert.Equal("", Overlay.Text);
     }
 
+    [Theory]
+    [InlineData(100, "Hello world again tomorrow")]
+    [InlineData(350, "Hello world again")]
+    public async Task AQueuedSecondTabUsesItsPhysicalTime(int intervalMs, string expected)
+    {
+        await Ready();
+        using (HoldUiCallbacks())
+        {
+            Assert.True(Hook.Hit(Keys.Tab()));
+            _clock.Advance(TimeSpan.FromMilliseconds(intervalMs));
+            Assert.True(Hook.Hit(Keys.Tab()));
+            _clock.Advance(TimeSpan.FromMilliseconds(400));
+        }
+        await HoldEnded();
+        await Inserted(expected);
+        Assert.DoesNotContain(Hook.HostKeys, e => e.Kind == KeyKind.Tab);
+    }
+
     [Fact]
     public async Task WithTheSettingOff_EachPressTakesAWord()
     {

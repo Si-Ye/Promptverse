@@ -1,4 +1,4 @@
-using Cotabby.Core.Context;
+
 
 namespace Cotabby.Core.Focus;
 
@@ -40,5 +40,5 @@ public static class SmartComposePolicy
 
     /// <summary>A browser tab titled for Gmail. Windows reads no page address, so the title stands in for it.</summary>
     private static bool IsGmail(FocusedField field) =>
-        BrowserAppDetector.IsBrowser(field.ProcessName) && field.WindowTitle.Contains("Gmail", StringComparison.Ordinal);
+        field.HasWebText && field.WindowTitle.Contains("Gmail", StringComparison.Ordinal);
 }

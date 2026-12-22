@@ -80,12 +80,14 @@ public sealed class InterfaceLanguageTests
                 Assert.Contains(Texts(settings), text => text == "界面语言");
                 Render(settings, "appearance-zh.png", 744, 610);
                 Render(welcome, "welcome-zh.png", 560, 640);
+                CheckDiagnostics(true);
                 CheckAbout("项目", "上游项目", "反馈上游问题");
 
                 Choose(2);
                 CheckUi("Promptverse Settings", "Appearance", "Settings…", "Welcome to Cotabby", "Get Started", 2);
                 Render(settings, "appearance-en.png", 744, 610);
                 Render(welcome, "welcome-en.png", 560, 640);
+                CheckDiagnostics(false);
                 CheckAbout("Project", "Upstream Projects", "Report an Upstream Issue");
 
                 CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ja-JP");
@@ -207,6 +209,9 @@ public sealed class InterfaceLanguageTests
                 var availablePanes = Visuals(body).OfType<PaneView>().Select(view => view.Pane);
                 var appearancePane = Assert.Single(availablePanes, pane => pane.Title == appearance);
                 var preview = Assert.Single(appearancePane.Cards, card => card.Header == (chinese ? "预览" : "Preview"));
+                var alignment = Assert.Single(appearancePane.Cards, card => card.Header == (chinese ? "高级对齐" : "Advanced Alignment"));
+                Assert.Equal(chinese ? "垂直微调" : "Vertical Offset", alignment.Rows[4].Title);
+                VerifyAlignment(alignment, chinese);
                 string languageTitle = chinese ? "界面语言" : "Interface Language";
                 Assert.Equal(languageTitle, preview.Rows[1].Title);
                 Assert.DoesNotContain(availablePanes.Where(pane => pane != appearancePane)
@@ -230,6 +235,64 @@ public sealed class InterfaceLanguageTests
                 Assert.Contains(chinese ? "推荐" : "Recommended", Texts(welcome));
                 AssertLabelFits(button);
                 Assert.IsType<Button>(welcome.FindName("BackButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+
+            void CheckDiagnostics(bool chinese)
+            {
+                nav.SelectedIndex = 9;
+                var body = Layout(settings, 744, 640);
+                var view = Assert.Single(Visuals(body).OfType<PaneView>(),
+                    v => v.Pane.Title == (chinese ? "高级" : "Advanced"));
+                var card = Assert.Single(view.Pane.Cards, c => c.Header == (chinese ? "输入诊断" : "Input diagnostics"));
+                var buttons = Visuals(card.Rows[0].View).OfType<Button>().ToArray();
+                var toggle = Assert.Single(buttons, b => Equals(b.Content, chinese ? "开始诊断" : "Start diagnosis"));
+                var clear = Assert.Single(buttons, b => Equals(b.Content, chinese ? "清除" : "Clear"));
+                var session = host.Value.Coordinator.Diagnostics;
+                Assert.False(session.Recording);
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(session.Recording);
+                session.Record(InputSignal.Editor);
+                session.Record(InputSignal.TextReady);
+                session.Record(InputSignal.NoCaret);
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(session.Recording);
+                Assert.Contains(Texts(settings), t => t.Contains(chinese ? "无法确认插入位置" : "No reliable insertion point"));
+                Render(settings, chinese ? "diagnostics-zh.png" : "diagnostics-en.png", 744, 640);
+                clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Empty(session.Snapshot());
+                nav.SelectedIndex = 2;
+                Layout(settings, 744, 610);
+            }
+
+            void VerifyAlignment(SettingsCard card, bool chinese)
+            {
+                var scope = Assert.Single(Visuals(card.Rows[0].View).OfType<ComboBox>());
+                var add = Assert.Single(Visuals(card.Rows[1].View).OfType<TextBox>());
+                var y = Assert.Single(Visuals(card.Rows[4].View).OfType<Slider>());
+                void Click(int row, string label) => Assert.Single(Visuals(card.Rows[row].View).OfType<Button>(),
+                    button => Equals(button.Content, label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                y.Value = 1.5;
+                add.Text = "Notepad.exe";
+                Click(1, chinese ? "添加" : "Add");
+                Assert.Equal(1, scope.SelectedIndex);
+                Assert.Equal(1.5, y.Value);
+                y.Value = -2;
+                Assert.Equal(-2, host.Value.Settings.AlignmentFor("notepad").Y);
+                Assert.Equal(1.5, host.Value.Settings.InlineAlignment.Y);
+                Click(6, chinese ? "恢复自动适配" : "Restore Automatic");
+                Assert.Equal(0, y.Value);
+                Click(0, chinese ? "跟随全局" : "Use Global");
+                Assert.Equal(0, scope.SelectedIndex);
+                Assert.Equal(1.5, y.Value);
+                Assert.Empty(host.Value.Settings.AppAlignments);
+                Click(6, chinese ? "恢复自动适配" : "Restore Automatic");
+                Assert.Equal(0, y.Value);
+                var appearance = Assert.Single(Visuals((FrameworkElement)settings.Content).OfType<PaneView>(),
+                    v => v.Pane.Title == (chinese ? "外观" : "Appearance"));
+                appearance.ScrollToBottom();
+                appearance.UpdateLayout();
+                Render(settings, chinese ? "alignment-zh.png" : "alignment-en.png", 744, 610);
+                appearance.ScrollToTop();
             }
 
             string CheckFontSelection(GhostOverlayWindow overlay)
@@ -295,6 +358,21 @@ public sealed class InterfaceLanguageTests
                     overlay.Show("Window font", anchor, OverlayStyle.Inline, field);
                     Assert.Equal("Arial", ghost.FontFamily.Source);
                     var hostSize = ghost.FontSize;
+                    host.Value.Update(s => s.AppAlignments["FONT-PREVIEW-HOST"] = new GhostAlignment(3, 1, 2));
+                    Assert.Equal(hostSize + 2, ghost.FontSize, 2);
+                    overlay.Show("Unrelated", anchor, OverlayStyle.Inline, field with { ProcessName = "other" });
+                    Assert.Equal(hostSize, ghost.FontSize);
+                    overlay.Show("Popup", anchor, OverlayStyle.Popup, field);
+                    Assert.Equal(14, ghost.FontSize);
+                    host.Value.Update(s => s.AppAlignments.Clear());
+                    Assert.Equal(14, ghost.FontSize);
+                    var tall = anchor with { Height = 40 };
+                    var unsized = field with { HostFontSizePt = null, CaretRect = tall };
+                    overlay.Show("Zoom", tall, OverlayStyle.Inline, unsized);
+                    double zoomed = ghost.FontSize;
+                    overlay.Show("Zoom", anchor, OverlayStyle.Inline, unsized with { CaretRect = anchor });
+                    Assert.True(ghost.FontSize < zoomed * 0.75, $"Font remained at {ghost.FontSize} after zooming out from {zoomed}.");
+                    overlay.Show("Window font", anchor, OverlayStyle.Inline, field);
                     search.Text = "Consolas";
                     Press(Key.Enter);
                     Assert.Equal("Consolas", ghost.FontFamily.Source);

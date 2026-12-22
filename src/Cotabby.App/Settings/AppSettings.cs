@@ -77,6 +77,8 @@ public sealed class AppSettings
 
     // Context
     public bool ClipboardContext { get; set; }
+    // Input transport is independent of allowing clipboard content in a model request.
+    public bool AllowClipboardPaste { get; set; } = true;
 
     /// <summary>Tells the model which app and window the text is being written in.</summary>
     public bool IncludeAppContext { get; set; } = true;
@@ -122,6 +124,12 @@ public sealed class AppSettings
     public string GhostFontFamily { get; set; } = "";
     public double GhostTextOpacity { get; set; } = 1.0;
     public double GhostTextSizeMultiplier { get; set; } = 1.0;
+
+    public GhostAlignment InlineAlignment { get; set; }
+    public Dictionary<string, GhostAlignment> AppAlignments { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public GhostAlignment AlignmentFor(string? processName) =>
+        processName is not null && AppAlignments.TryGetValue(processName, out var value) ? value : InlineAlignment;
 
     /// <summary>Smallest size ghost text renders at, whatever the host's font. Kept at or below the ceiling.</summary>
     public double GhostFontSizeFloor { get; set; } = GhostFontSizeLimits.DefaultFloor;
@@ -403,6 +411,13 @@ public sealed class SettingsStore
             GhostFontSizeLimits.Normalized(settings.GhostFontSizeFloor, settings.GhostFontSizeCeiling);
         settings.GhostTextColor = SettingsValues.GhostColor(settings.GhostTextColor);
         settings.GhostFontFamily = settings.GhostFontFamily.Trim();
+        settings.InlineAlignment = settings.InlineAlignment.Normalized();
+        var alignments = new Dictionary<string, GhostAlignment>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, value) in settings.AppAlignments)
+        {
+            if (GhostAlignment.ProcessKey(name) is { } key) alignments[key] = value.Normalized();
+        }
+        settings.AppAlignments = alignments;
         settings.ShortcutOverrides = ShortcutConflicts.Normalize(settings.ShortcutOverrides);
     }
 

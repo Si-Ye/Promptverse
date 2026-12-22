@@ -136,7 +136,7 @@ public sealed class TypingPrediction(FocusedField field, long sequence, Cancella
     /// before the caret may differ, by what the user typed since.
     /// </summary>
     public static bool IsSameCaretPlace(FocusedField field, FocusedField live) =>
-        !live.IsSecure && !live.HasSelection && !live.HostIsPredicting && !live.IsOffscreen
+        !live.IsSecure && !live.Capabilities.Composing && !live.HasSelection && !live.HostIsPredicting && !live.IsOffscreen
         && live.CaretOffset == live.PrecedingLength && live.IsSameField(field)
         && live.HelpText == field.HelpText
         && live.BrowserDocumentKey == field.BrowserDocumentKey

@@ -12,6 +12,7 @@ using Cotabby.Core.Focus;
 using Cotabby.Core.Input;
 using Cotabby.Core.Overlay;
 using Cotabby.Core.Overlay.Font;
+using Cotabby.Win32.Focus;
 using Microsoft.Win32;
 
 namespace Cotabby.App.Overlay;
@@ -22,6 +23,12 @@ namespace Cotabby.App.Overlay;
 public partial class GhostOverlayWindow : Window, IOverlayPresenter
 {
     public int? VisiblePrefixLength { get; private set; } = 0;
+    private bool _placementBlocked;
+    public bool IsObscured => _field is not null && OverlayOcclusion.IsObscured(_field, _source?.Handle ?? 0);
+    public Func<bool> CapturePressVisibility() => _field is { } field
+        ? OverlayOcclusion.CapturePressVisibility((nint)field.ForegroundWindowHandle, _source?.Handle ?? 0, field.CaretRect)
+        : static () => false;
+
     private const double FontSizePerCaretHeight = 0.78;
     private const double CardFontSize = 14;
     private const double CardGapPx = 4;
@@ -35,12 +42,6 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     private static readonly Color CardTextColor = Color.FromRgb(0xE8, 0xE8, 0xE8);
     private static readonly Brush CardFill = Frozen(Color.FromArgb(0xF2, 0x1E, 0x1E, 0x1E));
     private static readonly Brush CardStroke = Frozen(Color.FromRgb(0x4D, 0x4D, 0x4D));
-
-    /// <summary>Office hosts, whose document fonts may come from the per-user cloud font cache.</summary>
-    private static readonly HashSet<string> OfficeProcesses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "WINWORD", "EXCEL", "POWERPNT", "OUTLOOK", "ONENOTE", "olk", "MSACCESS", "MSPUB",
-    };
 
     private readonly WpfGlyphMeasurer _measurer = new();
     private readonly FontFamily _defaultFamily;
@@ -65,12 +66,12 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     private FocusedField? _field;
     // The host's face and size in DIPs before the user's size setting, or null for the default look.
     private (GhostFace Face, double Size)? _hostFont;
-    // A host-matched size only grows within one field and host font, so the ghost never shrinks
-    // under the user while samples come and go.
+    // Keep a stable size while samples come and go within one field at one zoom.
     private string? _fontKey;
     private double _heldFontSize;
     private HostAdvanceFit _advanceFit = new();
     private AppSettings? _settings;
+    private GhostAlignment _alignment;
     private ScreenRect _anchor;
     private string _suggestionText = "";
     // Physical pixels per DIP on the monitor under the anchor. The window is moved there before it
@@ -94,7 +95,10 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     {
         _settings = settings;
         var family = WindowsFontFamilies.Find(settings.GhostFontFamily);
-        bool fontChanged = !ReferenceEquals(_preferredFamily, family);
+        var alignment = settings.AlignmentFor(_field?.ProcessName);
+        bool fontChanged = !ReferenceEquals(_preferredFamily, family) || _alignment != alignment
+            || _sizeMultiplier != settings.GhostTextSizeMultiplier || _sizeFloor != settings.GhostFontSizeFloor
+            || _sizeCeiling != settings.GhostFontSizeCeiling;
         _preferredFamily = family;
         _userColor = GhostTextPalette.Resolve(settings.GhostTextColor);
         _opacity = Math.Clamp(settings.GhostTextOpacity, 0.1, 1.0);
@@ -132,12 +136,25 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         }
 
         bool wasVisible = Visibility == Visibility.Visible;
+        double scale = OverlayWindowInterop.DipScaleAt(anchor.X, anchor.Y);
+        bool changedMonitorScale = scale != _anchorScale;
+        // One physical pixel can come from rounding adjacent rows. A real change in
+        // line height invalidates both the held maximum and earlier advance samples.
+        if (changedMonitorScale || _field?.ProcessId != field?.ProcessId || _field?.FieldId != field?.FieldId
+            || Math.Abs(anchor.Height - _anchor.Height) > 1)
+        {
+            _fontKey = null;
+            _stableCaretHeightPx = 0;
+        }
+        bool backgroundChanged = field?.HostHasDarkBackground != _field?.HostHasDarkBackground;
         _field = field;
+        if (backgroundChanged) ApplyPalette();
         _anchor = anchor;
-        _anchorScale = OverlayWindowInterop.DipScaleAt(anchor.X, anchor.Y);
+        _anchorScale = scale;
         // A hidden window goes to the caret's monitor before it is laid out, so WPF measures the
         // text at that monitor's scale and no scale change arrives once it shows.
-        if (!wasVisible && _source is not null) OverlayWindowInterop.MoveTo(_source.Handle, anchor.X, anchor.Y);
+        if ((!wasVisible || changedMonitorScale) && _source is not null)
+            OverlayWindowInterop.MoveTo(_source.Handle, anchor.X, anchor.Y);
         _rightToLeft = TextDirectionDetector.IsRightToLeft(field?.PrecedingText);
         TabKeycapLabel.Text = HintLabel(field?.ProcessName);
         _requestedStyle = style;
@@ -196,6 +213,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
 
     private void ApplyFont(ScreenRect anchor)
     {
+        _alignment = _settings?.AlignmentFor(_field?.ProcessName) ?? default;
         // A card is not lined up with the host's text, so it keeps one readable size.
         if (_style != OverlayStyle.Inline)
         {
@@ -206,6 +224,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         if (anchor.Height <= 1)
         {
             UseDefaultFace();
+            GhostText.FontSize = InlineSize(CardFontSize);
             return;
         }
 
@@ -215,8 +234,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
             GhostText.FontFamily = _preferredFamily ?? _measurer.Family(font.Face.Family);
             GhostText.FontWeight = FontWeight.FromOpenTypeWeight(Math.Clamp(font.Face.Weight, 1, 999));
             GhostText.FontStyle = font.Face.Italic ? FontStyles.Italic : FontStyles.Normal;
-            GhostText.FontSize = Math.Round(
-                GhostFontSizeLimits.Clamped(font.Size * _sizeMultiplier, _sizeFloor, _sizeCeiling), 2);
+            GhostText.FontSize = InlineSize(font.Size);
             // Ideal layout keeps the advances the match was measured with.
             TextOptions.SetTextFormattingMode(GhostText, TextFormattingMode.Ideal);
             return;
@@ -225,9 +243,11 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         UseDefaultFace();
         _stableCaretHeightPx = Math.Max(_stableCaretHeightPx, anchor.Height);
         double caretHeightDip = _stableCaretHeightPx / Math.Max(_anchorScale, 0.1);
-        GhostText.FontSize = Math.Round(GhostFontSizeLimits.Clamped(
-            caretHeightDip * FontSizePerCaretHeight * _sizeMultiplier, _sizeFloor, _sizeCeiling), 1);
+        GhostText.FontSize = InlineSize(caretHeightDip * FontSizePerCaretHeight, 1);
     }
+
+    private double InlineSize(double size, int decimals = 2) =>
+        Math.Round(GhostFontSizeLimits.Clamped(size * _sizeMultiplier + _alignment.Size, _sizeFloor, _sizeCeiling), decimals);
 
     private void UseDefaultFace()
     {
@@ -247,7 +267,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         try
         {
             double scale = _anchorScale;
-            _measurer.UseOfficeCloudFonts = OfficeProcesses.Contains(field.ProcessName);
+            _measurer.RequestedFamily = field.HostFontName;
             var resolution = GhostFontResolver.Resolve(new GhostFontInput
             {
                 FontName = field.HostFontName,
@@ -257,10 +277,10 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
                 CaretBoxHeight = field.CaretIsEstimated ? 0 : anchor.Height / scale,
                 SampleText = field.SampleText,
                 SampleWidth = field.SampleWidthPx / scale,
-                Renderer = BrowserAppDetector.NeedsWebAccessibilityPriming(field.ProcessName)
+                Renderer = field.Capabilities.WebText
                     ? HostRenderer.Web
                     : HostRenderer.Native,
-                ZoomLadder = HostZoomLadder.For(field.ProcessName),
+                ZoomLadder = field.Capabilities.WebText ? HostZoomLadder.Kind.Measured : null,
             }, _measurer);
 
             string key = $"{field.FieldId}|{field.HostFontName}|{field.HostFontSizePt}|{resolution.Face}";
@@ -289,7 +309,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
 
     private void ApplyPalette()
     {
-        bool dark = SystemTheme.IsDark;
+        bool dark = _style == OverlayStyle.Inline ? _field?.HostHasDarkBackground ?? SystemTheme.IsDark : SystemTheme.IsDark;
         bool card = _style != OverlayStyle.Inline;
         Card.Background = card ? CardFill : Brushes.Transparent;
         Card.BorderBrush = card ? CardStroke : Brushes.Transparent;
@@ -315,6 +335,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     private bool Render(string text)
     {
         VisiblePrefixLength = 0;
+        _placementBlocked = false;
         _suggestionText = text;
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -336,7 +357,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
                 ApplyFont(_anchor);
             }
             if (TryRenderInline(text, area)) return true;
-            if (_requestedStyle == OverlayStyle.Inline)
+            if (_requestedStyle == OverlayStyle.Inline || _placementBlocked)
             {
                 Hide();
                 return false;
@@ -353,11 +374,19 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
     {
         var anchor = _anchor;
         double scale = _anchorScale;
-        double caretX = LaggedCaretX(anchor);
+        if (_field is { HasBoundDocument: true } note && _hostFont is { } font)
+            anchor = PaddedFirstLine(note, anchor, _measurer.Metrics(font.Face).LineHeightPerEm * font.Size * scale);
+        // Budget the adjusted origin before choosing a visible prefix. A negative gap
+        // may use the extra clearance, but must not cross the caret or typed text.
+        double offsetX = _alignment.X * scale;
+        double start = _rightToLeft
+            ? anchor.X - Math.Max(0, 1 - offsetX)
+            : LaggedCaretX(anchor) + Math.Max(0, 1 + offsetX);
+        double offsetY = _alignment.Y * scale;
         var (left, right) = BandFor(anchor, area, scale);
-        double firstRowDip = (right - caretX - 1) / scale;
+        double firstRowDip = (right - start) / scale;
         double bandDip = (right - left) / scale;
-        double indentDip = (caretX + 1 - left) / scale;
+        double indentDip = (start - left) / scale;
         double rowHeightDip = Math.Max(anchor.Height / scale, GhostText.FontSize);
         double bottom = area.Bottom;
         // A second row would cover the host's following lines, and a single-line field scrolls instead.
@@ -368,7 +397,7 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         if (canWrap)
         {
             bottom = Math.Min(bottom, _field!.FieldRect.Bottom);
-            rowLimit = (int)Math.Clamp(Math.Floor((bottom - anchor.Y) / (rowHeightDip * scale)),
+            rowLimit = (int)Math.Clamp(Math.Floor((bottom - anchor.Y - offsetY) / (rowHeightDip * scale)),
                 1, GhostRowLayout.MaximumRows);
         }
 
@@ -386,15 +415,41 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         double height = ActualHeight * scale;
         // Inline text continues the line at the caret, on its left for right-to-left text. Wrapped
         // rows start at the band's left edge with the first indented to the caret.
-        double x = wrapped ? left : _rightToLeft ? caretX - width - 1 : caretX + 1;
-        double y = anchor.Y + Math.Max(0, (anchor.Height - (wrapped ? rowHeightDip * scale : height)) / 2.0);
+        double x = wrapped ? left : _rightToLeft ? start - width : start;
+        // The key hint can make the outer window taller than the caret. Match the
+        // text line itself, including the offset WPF actually arranged inside the row.
+        double firstHeight = wrapped ? rowHeightDip : GhostText.ActualHeight;
+        double textTop = GhostText.TranslatePoint(default, GhostRow).Y;
+        double y = InlineTop(anchor, scale, firstHeight, textTop, offsetY);
+        if (_rightToLeft && x < left - 1) return false;
+        if (offsetY != 0 && _field is { FieldRect.IsEmpty: false } target
+            && (y < target.FieldRect.Y - 1 || y + height > target.FieldRect.Bottom + 1)) return false;
         // Clamping an inline window would detach the text from the caret or cover host text.
         if (width < 1 || height < 1 || x < area.X || x + width > area.Right || (!_rightToLeft && x + width > right + 1)
             || y < area.Y || y + height > (wrapped ? bottom : area.Bottom) + 1) return false;
-        bool placed = OverlayWindowInterop.PlaceTopmost(_source!.Handle, x, y, width, height);
-        if (placed) VisiblePrefixLength = layout.VisibleLength;
-        return placed;
+        return PlaceVisible(new ScreenRect(x, y, width, height), layout.VisibleLength);
     }
+
+    // After a Pinyin commit Notepad can hide the system caret. Its first UIA
+    // line includes a top inset equal to the measured left inset. Only remove
+    // that inset if the remaining height agrees with the matched host font.
+    internal static ScreenRect PaddedFirstLine(FocusedField field, ScreenRect caret, double lineHeightPx)
+    {
+        var line = field.CaretLineRect;
+        var editor = field.FieldRect;
+        if (!field.HasBoundDocument || field.CaretSource == CaretGeometrySource.Win32Editor
+            || field.CaretIsEstimated || field.HostFontSizePt is not > 0 || line.IsEmpty || editor.IsEmpty
+            || !(lineHeightPx > 0) || !double.IsFinite(lineHeightPx)
+            || Math.Abs(caret.Y - editor.Y) > 1 || Math.Abs(line.Y - caret.Y) > 1
+            || Math.Abs(line.Bottom - caret.Bottom) > 2) return caret;
+        double inset = line.X - editor.X;
+        double height = caret.Height - inset;
+        if (inset <= 2 || height < 6 || Math.Abs(height - lineHeightPx) > 2) return caret;
+        return caret with { Y = caret.Y + inset, Height = height };
+    }
+
+    internal static double InlineTop(ScreenRect caret, double scale, double firstHeightDip, double textTopDip, double offsetPx) =>
+        Math.Floor(caret.Y + Math.Max(0, (caret.Height - firstHeightDip * scale) / 2) - textTopDip * scale + offsetPx);
 
     private bool RenderCard(string text, ScreenRect area)
     {
@@ -408,19 +463,27 @@ public partial class GhostOverlayWindow : Window, IOverlayPresenter
         double height = ActualHeight * scale;
         var fieldRect = _field?.FieldRect ?? ScreenRect.Empty;
         double inset = (CardPadding.Left + Card.BorderThickness.Left) * scale;
-        bool placed = Place(
+        var proposed = new ScreenRect(
             GhostCardPlacement.Left(_anchor, fieldRect, width, inset, _rightToLeft),
             GhostCardPlacement.Top(_anchor, fieldRect, CardGapPx),
-            width, height, area);
-        if (placed) VisiblePrefixLength = cardText.Length;
-        return placed;
+            width, height);
+        return GhostCardPlacement.Confined(proposed, area, _anchor.Y) is { } card && PlaceVisible(card, cardText.Length);
     }
 
-    /// <summary>Places the overlay, kept inside the work area of the monitor under the caret.</summary>
-    private bool Place(double x, double y, double width, double height, ScreenRect area)
+    // Inline and card paths use the same final physical bounds. Once placed,
+    // watch and acceptance recheck the actual window, including wrapped rows.
+    private bool PlaceVisible(ScreenRect frame, int visibleLength)
     {
-        if (GhostCardPlacement.Confined(new(x, y, width, height), area, _anchor.Y) is not { } card) return false;
-        return OverlayWindowInterop.PlaceTopmost(_source!.Handle, card.X, card.Y, card.Width, card.Height);
+        var rect = new ScreenRect((int)frame.X, (int)frame.Y, (int)frame.Width, (int)frame.Height);
+        var window = _source!.Handle;
+        if (_field is not null && OverlayOcclusion.IsObscured(_field, window, rect))
+        {
+            _placementBlocked = true;
+            return false;
+        }
+        if (!OverlayWindowInterop.PlaceTopmost(window, rect.X, rect.Y, rect.Width, rect.Height)) return false;
+        VisiblePrefixLength = visibleLength;
+        return true;
     }
 
     /// <summary>

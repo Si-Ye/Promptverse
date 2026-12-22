@@ -11,7 +11,7 @@ namespace Cotabby.Core.Suggestions;
 public sealed partial class SuggestionCoordinator
 {
     /// <param name="hold">The hook's hold on keys typed after the accept key, which can give the key back.</param>
-    private void Accept(bool all, bool isRepeat, IKeyHold hold, Offer atPress)
+    private void Accept(bool all, bool isRepeat, IKeyHold hold, Offer atPress, double pressedAt)
     {
         if (_session is not { } session || _sessionField is not { } field)
         {
@@ -42,21 +42,21 @@ public sealed partial class SuggestionCoordinator
         }
         if (session.Correction is { } correction)
         {
-            ClearSession();
             // Keep the key for a moment so a quick second press accepts the next suggestion
             // instead of reaching the host as a Tab.
             if (TypoCorrectionReplacementPlanner.Plan(field.PrecedingText, correction.Word,
                     correction.CorrectedWord, requiresTrailingSpace: false) is { } fix)
                 OwnAcceptKeyBriefly(field, session.RequestId, field.PrecedingText[..^fix.DeletingUtf16Count] + fix.ReplacementText);
-            Chain(() => ApplyCorrectionAsync(correction, requiresTrailingSpace: false, field, session.RequestId, hold: hold));
+            ClearSession();
+            Chain(() => ApplyCorrectionAsync(correction, requiresTrailingSpace: false, field, session.RequestId,
+                atPress.FocusEpoch, hold: hold));
             return;
         }
 
         bool doubleTapApplies = settings.DoubleTapAcceptsAll
             && !isRepeat
             && !ShortcutResolver.OverridesAcceptAll(field.ProcessName, settings.ShortcutOverrides);
-        double now = Now();
-        if (!all && doubleTapApplies && _doubleTap.ConsumeDoubleTap(session.RequestId, now))
+        if (!all && doubleTapApplies && _doubleTap.ConsumeDoubleTap(session.RequestId, pressedAt))
         {
             all = true;
         }
@@ -78,7 +78,7 @@ public sealed partial class SuggestionCoordinator
         string insertion = AcceptanceChunker.InsertionChunk(chunk, expected);
         if (exhausted && settings.AddSpaceAfterAccept) insertion = AcceptanceChunker.AppendingTrailingSpace(insertion);
         var accepted = new AcceptedChunk(
-            session.RequestId, field, expected, chunk, insertion, exhausted, firstChunk, _keySequence, hold);
+            session.RequestId, field, expected, chunk, insertion, exhausted, firstChunk, _keySequence, atPress.FocusEpoch, hold);
         _expectedPreceding = expected + insertion;
         _pendingInsertChars += insertion.Length;
         // The next key is counted against a read taken before this insertion.
@@ -86,13 +86,13 @@ public sealed partial class SuggestionCoordinator
 
         if (exhausted)
         {
-            ClearSession();
             // Keep owning the accept key so a fast follow-up press is queued for the
             // continuation instead of leaking into the host. Only when a continuation will be asked for.
             if (SuggestionRequestFactory.ShouldGenerate(_expectedPreceding, settings.SuggestWithinWords))
             {
                 OwnAcceptKeyBriefly(field, session.RequestId, _expectedPreceding);
             }
+            ClearSession();
         }
         else
         {
@@ -102,7 +102,7 @@ public sealed partial class SuggestionCoordinator
             // The next chunk may only fit after the host has moved the caret.
             if (!_overlay.Update(next.VisibleText)) _offer = null;
             else PublishOffer();
-            if (!all && doubleTapApplies) _doubleTap.RecordWordAccept(session.RequestId, now);
+            if (!all && doubleTapApplies) _doubleTap.RecordWordAccept(session.RequestId, pressedAt);
         }
 
         Chain(() => InsertAcceptedAsync(accepted));
@@ -112,6 +112,11 @@ public sealed partial class SuggestionCoordinator
     // accounting for matching keys or earlier accepts already consumed on the dispatcher.
     private string AcceptablePrefix(SuggestionSession session, Offer atPress)
     {
+        if (_overlay.IsObscured)
+        {
+            Diagnostics.Record(InputSignal.Obscured);
+            return "";
+        }
         string visible = DrawnPrefix(session.VisibleText);
         int advanced = _sessionOffset - atPress.Offset;
         if (advanced < 0 || advanced >= atPress.Drawn.Length) return "";
@@ -135,19 +140,21 @@ public sealed partial class SuggestionCoordinator
     /// <summary>One accept, decided on the UI context and carried out on the thread pool.</summary>
     private sealed record AcceptedChunk(
         string RequestId, FocusedField OfferedIn, string ExpectedPreceding, string Chunk, string Insertion,
-        bool Exhausted, bool FirstChunk, long KeySequence, IKeyHold? Hold);
+        bool Exhausted, bool FirstChunk, long KeySequence, long FocusEpoch, IKeyHold? Hold);
 
     private bool UsableTarget(FocusedField offered, FocusedField live, TypoCorrection? correction) =>
-        !_disposed && TypingPrediction.IsSameCaretPlace(offered, live) && IsAvailableIn(live)
-        && (offered.IsNotepadDocument ? offered.MatchesNotepadEditor(live) : !live.IsNotepadDocument)
+        !_disposed && offered.ProcessId > 0 && TypingPrediction.IsSameCaretPlace(offered, live) && IsAvailableIn(live)
+        && offered.AutomationId == live.AutomationId && offered.Label == live.Label && offered.ClassName == live.ClassName
+        && (offered.HasBoundDocument ? offered.MatchesBoundDocument(live) : !live.HasBoundDocument)
         && StyleFor(live, correction) is not null;
 
     private Task<SuggestionEdit> ApplyEditAsync(FocusedField field, int deleteCount, string text, TypoCorrection? correction,
-        long? sequence = null) =>
-        _inserter.ApplySuggestionAsync(field, deleteCount, text, live =>
-            (!field.IsNotepadDocument || sequence is null || Interlocked.Read(ref _keySequence) == sequence)
+        long focusEpoch, long? sequence = null) =>
+        _inserter.ApplyDuringFocusAsync(field, deleteCount, text, () => StillFocused(focusEpoch), live =>
+            (!field.HasBoundDocument || sequence is null || Interlocked.Read(ref _keySequence) == sequence)
             && UsableTarget(field, live, correction)
-            && SuggestionSessionReconciler.IsPublished(field.PrecedingText, live.PrecedingText));
+            && SuggestionSessionReconciler.IsPublished(field.PrecedingText, live.PrecedingText)
+            && StillFocused(focusEpoch));
 
     private async Task<FocusedField?> ReadAcceptTargetAsync(AcceptedChunk accepted)
     {
@@ -155,8 +162,10 @@ public sealed partial class SuggestionCoordinator
         long started = _clock.GetTimestamp();
         for (int waited = 0; ; waited += TypedAheadPollMs)
         {
+            if (!StillFocused(accepted.FocusEpoch)) return null;
             var field = _focus.Refresh(readHostText: true);
-            if (offered.IsNotepadDocument && (_clock.GetElapsedTime(started).TotalMilliseconds > HostPublishCeilingMs
+            if (!StillFocused(accepted.FocusEpoch)) return null;
+            if (offered.HasBoundDocument && (_clock.GetElapsedTime(started).TotalMilliseconds > HostPublishCeilingMs
                 || accepted.KeySequence != Interlocked.Read(ref _keySequence))) return null;
             if (field is null || !UsableTarget(offered, field, null)) return null;
             if (SuggestionSessionReconciler.IsPublished(accepted.ExpectedPreceding, field.PrecedingText)) return field;
@@ -185,6 +194,7 @@ public sealed partial class SuggestionCoordinator
             try { field = await ReadAcceptTargetAsync(accepted).ConfigureAwait(false); }
             catch (Exception ex)
             {
+                Diagnostics.Record(InputSignal.TargetChanged);
                 _logger.LogWarning(ex, "The visible anchor could not be checked before accepting.");
                 AbandonAccept(accepted, "the visible anchor could not be checked before the accept");
                 GiveBackAcceptKey(accepted.Hold, "the visible anchor could not be checked before the accept");
@@ -192,6 +202,7 @@ public sealed partial class SuggestionCoordinator
             }
             if (field is null)
             {
+                Diagnostics.Record(InputSignal.TargetChanged);
                 AbandonAccept(accepted, "the caret left the suggestion before the accept");
                 GiveBackAcceptKey(accepted.Hold, "the caret left the suggestion before the accept");
                 return;
@@ -200,23 +211,25 @@ public sealed partial class SuggestionCoordinator
             // Notepad can acknowledge input before publishing it, even when two
             // characters eventually arrive in the wrong order. Do not speculate
             // on that unverified draft or let the next Tab act on it.
-            if (!field.IsNotepadDocument && accepted.Exhausted && accepted.Insertion.Length > 0)
+            if (!field.HasBoundDocument && accepted.Exhausted && accepted.Insertion.Length > 0)
             {
                 Post(() =>
                 {
-                    if (_keySequence == accepted.KeySequence && _ownership?.RequestId == accepted.RequestId)
+                    if (StillFocused(accepted.FocusEpoch) && _keySequence == accepted.KeySequence && _ownership?.RequestId == accepted.RequestId)
                         PrefetchAfterAccept(field, accepted.ExpectedPreceding + accepted.Insertion, accepted.RequestId);
                 });
             }
             var edit = accepted.Insertion.Length == 0 ? SuggestionEdit.Stale
-                : await ApplyEditAsync(field, 0, accepted.Insertion, null, accepted.KeySequence).ConfigureAwait(false);
+                : await ApplyEditAsync(field, 0, accepted.Insertion, null, accepted.FocusEpoch, accepted.KeySequence).ConfigureAwait(false);
             if (edit is not (SuggestionEdit.Applied or SuggestionEdit.Submitted))
             {
+                Diagnostics.Record(edit == SuggestionEdit.Stale ? InputSignal.TargetChanged : InputSignal.WriteFailed);
                 AbandonAccept(accepted, "insertion failed");
                 if (edit == SuggestionEdit.Stale) GiveBackAcceptKey(accepted.Hold, "the target changed before insertion");
                 return;
             }
-            if (field.IsNotepadDocument || edit == SuggestionEdit.Submitted)
+            Diagnostics.Record(InputSignal.Written);
+            if (field.HasBoundDocument || edit == SuggestionEdit.Submitted)
             {
                 var receipt = accepted with
                 {
@@ -225,10 +238,12 @@ public sealed partial class SuggestionCoordinator
                 };
                 if (await ReadAcceptTargetAsync(receipt).ConfigureAwait(false) is null)
                 {
+                    Diagnostics.Record(InputSignal.Unconfirmed);
                     _logger.LogWarning("The editor did not confirm the insertion for {ReqId}.", accepted.RequestId);
                     AbandonAccept(accepted, "the editor did not confirm the exact insertion");
                     return;
                 }
+                Diagnostics.Record(InputSignal.Confirmed);
             }
             Metrics.RecordAccepted(accepted.Chunk, accepted.FirstChunk);
             _logger.LogInformation(
@@ -241,7 +256,8 @@ public sealed partial class SuggestionCoordinator
             {
                 Post(() =>
                 {
-                    _lastAcceptedTail = new AcceptedTail(accepted.Chunk, field.PrecedingText);
+                    if (!StillFocused(accepted.FocusEpoch)) return;
+                    _lastAcceptedTail = new AcceptedTail(accepted.Chunk, field.PrecedingText, FocusIdentity(field));
                     // A key typed since then already counted this insertion and asked for its own prediction.
                     if (_keySequence != accepted.KeySequence) return;
                     SetPublishBaseline(field, accepted.Insertion.Length);
@@ -254,6 +270,7 @@ public sealed partial class SuggestionCoordinator
         }
         catch (Exception ex)
         {
+            Diagnostics.Record(InputSignal.WriteFailed);
             _logger.LogError(ex, "Accept failed for {ReqId}.", accepted.RequestId);
             AbandonAccept(accepted, "accept failed");
         }
@@ -294,6 +311,7 @@ public sealed partial class SuggestionCoordinator
     private void GiveBackAcceptKey(IKeyHold? hold, string reason)
     {
         if (hold is null) return;
+        Diagnostics.Record(InputSignal.KeyReturned);
         _logger.LogDebug("Accept key given back to the host: {Reason}.", reason);
         hold.GiveBackKey();
     }
@@ -307,13 +325,14 @@ public sealed partial class SuggestionCoordinator
     /// <param name="hold">For an offered fix, the hook's hold behind its accept key, which gets the key back when nothing is fixed.</param>
     private async Task ApplyCorrectionAsync(
         TypoCorrection correction, bool requiresTrailingSpace, FocusedField offered, string requestId,
-        long? keySequence = null, IKeyHold? hold = null)
+        long focusEpoch, long? keySequence = null, IKeyHold? hold = null)
     {
         bool attempted = false;
         bool applied = false;
         try
         {
-            if (_focus.Refresh(readHostText: true) is not { } field || !UsableTarget(offered, field, correction)
+            if (!StillFocused(focusEpoch) || _focus.Refresh(readHostText: true) is not { } field
+                || !StillFocused(focusEpoch) || !UsableTarget(offered, field, correction)
                 || !SuggestionSessionReconciler.IsPublished(offered.PrecedingText, field.PrecedingText)) return;
             var plan = TypoCorrectionReplacementPlanner.Plan(
                 field.PrecedingText, correction.Word, correction.CorrectedWord, requiresTrailingSpace);
@@ -321,7 +340,8 @@ public sealed partial class SuggestionCoordinator
             // The user kept typing after the word: deleting it now would take their new keys with it.
             if (keySequence is { } decidedAt && Interlocked.Read(ref _keySequence) != decidedAt) return;
             attempted = true;
-            var edit = await ApplyEditAsync(field, fix.DeletingUtf16Count, fix.ReplacementText, correction).ConfigureAwait(false);
+            var edit = await ApplyEditAsync(field, fix.DeletingUtf16Count, fix.ReplacementText, correction,
+                focusEpoch, keySequence).ConfigureAwait(false);
             if (edit != SuggestionEdit.Applied)
             {
                 attempted = edit != SuggestionEdit.Stale;
@@ -332,6 +352,7 @@ public sealed partial class SuggestionCoordinator
             // The edit publishes asynchronously. Predicting before it lands could offer the same fix again.
             Post(() =>
             {
+                if (!StillFocused(focusEpoch)) return;
                 SetPublishBaseline(field);
                 SchedulePrediction(typed: null, requiresTextChange: true);
             });

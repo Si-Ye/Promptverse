@@ -14,6 +14,38 @@ public class HookRouterTests
     private static RawKey Down(int vk) => new(vk, 0x10, IsKeyUp: false);
     private static RawKey Up(int vk) => new(vk, 0x10, IsKeyUp: true);
 
+    private sealed record OriginalPress(int Id) : IKeyPressSnapshot;
+
+    [Fact]
+    public void ReplayKeepsEachOriginalDownThroughASecondHold()
+    {
+        var m = new Machine();
+        int sequence = 0;
+        m.Hold.CaptureHeldPress = _ => new OriginalPress(++sequence);
+        var first = m.Hold.Begin();
+        Assert.Equal(HookStep.Suppress, m.Send(Down(Tab)));
+        Assert.Equal(HookStep.Suppress, m.Send(Up(Tab)));
+        Assert.Equal(HookStep.Suppress, m.Send(Down(Tab)));
+        Assert.Equal(2, sequence);
+        first.Release();
+        Assert.Equal(HookStep.Raise, m.Router.Route(Down(Tab), InputMark.Replay, 1, out _, out var press));
+        Assert.Equal(new OriginalPress(1), press);
+        var second = m.Hold.Begin(Down(Tab));
+        Assert.Equal(HookStep.Suppress, m.Router.Route(Up(Tab), InputMark.Replay, 2, out _, out var release));
+        Assert.Null(release);
+        Assert.Equal(HookStep.Suppress, m.Router.Route(Down(Tab), InputMark.Replay, 3, out _, out var recalled));
+        Assert.Null(recalled);
+        second.GiveBackKey();
+        second.Release();
+        Assert.Equal(HookStep.Pass, m.Router.Route(Down(Tab), InputMark.Replay, 4, out _, out var returned));
+        Assert.Null(returned);
+        Assert.Equal(HookStep.Raise, m.Router.Route(Up(Tab), InputMark.Replay, 5, out _, out var up));
+        Assert.Null(up);
+        Assert.Equal(HookStep.Raise, m.Router.Route(Down(Tab), InputMark.Replay, 6, out _, out var next));
+        Assert.Equal(new OriginalPress(2), next);
+        Assert.Equal(2, sequence);
+    }
+
     [Fact]
     public void CotabbysOwnKeys_PassUntouchedEvenWhileKeysAreHeld()
     {

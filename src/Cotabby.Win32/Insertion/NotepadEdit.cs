@@ -22,7 +22,7 @@ internal interface INotepadEditor
 internal static class NotepadEdit
 {
     internal static bool Handles(FocusedField target, int deleteCount, string text) =>
-        target.IsNotepadDocument && deleteCount == 0 && text.Length != 0 && SyntheticKeys.CanType(text);
+        target.HasBoundDocument && target.ClassName == "RichEditD2DPT" && deleteCount == 0 && text.Length != 0 && SyntheticKeys.CanType(text);
 
     // RichEdit can undo only the final combining run of a mixed-script
     // EM_REPLACESEL. Keep the original Unicode keystrokes for such marks,
@@ -86,7 +86,7 @@ internal static class NotepadEdit
     }
 
     private static bool SameEditor(FocusedField target, FocusedField live) =>
-        target.MatchesNotepadEditor(live) && TypingPrediction.IsSameCaretPlace(target, live)
+        target.MatchesBoundDocument(live) && TypingPrediction.IsSameCaretPlace(target, live)
         && live.Text == target.Text && live.CaretOffset == target.CaretOffset;
 
     private static bool MatchesOffset(FocusedField field, int position, bool clipped)
@@ -99,7 +99,7 @@ internal static class NotepadEdit
 }
 
 /// <summary>Bound to handles captured from the original UIA field and foreground window.</summary>
-internal sealed class NotepadEditor(FocusedField field) : INotepadEditor
+internal sealed class NotepadEditor(FocusedField field, Func<bool>? sameVisit = null) : INotepadEditor
 {
     private readonly nint _editor = field.NativeWindowHandle;
     private readonly nint _root = (nint)field.ForegroundWindowHandle;
@@ -108,7 +108,8 @@ internal sealed class NotepadEditor(FocusedField field) : INotepadEditor
 
     public unsafe bool IsCurrent()
     {
-        if (_root == 0 || _editor == 0 || GetForegroundWindow() != _root || GetAncestor(_editor, GA_ROOT) != _root)
+        if (sameVisit?.Invoke() == false || _root == 0 || _editor == 0
+            || GetForegroundWindow() != _root || GetAncestor(_editor, GA_ROOT) != _root)
             return false;
         uint thread = GetWindowThreadProcessId(_root, out uint owner);
         if (thread == 0 || owner != field.ProcessId || GetWindowThreadProcessId(_editor, out uint pid) == 0 || pid != owner
@@ -146,10 +147,11 @@ internal sealed class NotepadEditor(FocusedField field) : INotepadEditor
 
     public unsafe bool Insert(string text)
     {
+        if (sameVisit?.Invoke() == false) return false;
         // EM_REPLACESEL has no result value. TRUE requests undo. Verify separately.
         fixed (char* value = text)
             return SendMessageTimeout(_editor, 0x00C2, 1, (nint)value, MessageFlags, 200, out _) != 0;
     }
 
-    public bool Type(string text) => KeySender.SendText(text);
+    public bool Type(string text) => sameVisit?.Invoke() != false && KeySender.SendText(text);
 }

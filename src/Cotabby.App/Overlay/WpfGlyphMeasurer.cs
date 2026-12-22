@@ -11,8 +11,8 @@ namespace Cotabby.App.Overlay;
 /// </summary>
 /// <remarks>
 /// Office draws its document fonts (Aptos and the like) from a per-user cloud font cache that is
-/// not installed system wide. Those fonts are only looked up while <see cref="UseOfficeCloudFonts"/>
-/// is set, which the overlay does for Office hosts alone.
+/// not installed system wide. Only a family reported by the current editor
+/// can use an exact local match. No discovery by process name.
 /// </remarks>
 internal sealed class WpfGlyphMeasurer : IGlyphMeasurer
 {
@@ -25,15 +25,16 @@ internal sealed class WpfGlyphMeasurer : IGlyphMeasurer
     private readonly Dictionary<string, FontFamily?> _cloudFamilies = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(GhostFace, bool), (Typeface Typeface, FaceMetrics Metrics)> _faces = [];
 
-    /// <summary>When set, Office's cloud fonts count as installed.</summary>
-    public bool UseOfficeCloudFonts { get; set; }
+    public string? RequestedFamily { get; set; }
+
+    private bool Requested(string family) => string.Equals(family, RequestedFamily, StringComparison.OrdinalIgnoreCase);
 
     public bool IsInstalled(string family) =>
-        _installed.Value.Contains(family) || (UseOfficeCloudFonts && CloudFamily(family) is not null);
+        _installed.Value.Contains(family) || (Requested(family) && CloudFamily(family) is not null);
 
     /// <summary>The WPF family to draw <paramref name="family"/> with.</summary>
     public FontFamily Family(string family) =>
-        !_installed.Value.Contains(family) && UseOfficeCloudFonts && CloudFamily(family) is { } cloud
+        !_installed.Value.Contains(family) && Requested(family) && CloudFamily(family) is { } cloud
             ? cloud
             : new FontFamily(family);
 
@@ -50,7 +51,7 @@ internal sealed class WpfGlyphMeasurer : IGlyphMeasurer
 
     private (Typeface Typeface, FaceMetrics Metrics) Face(GhostFace face)
     {
-        var key = (face, UseOfficeCloudFonts);
+        var key = (face, Requested(face.Family));
         if (_faces.TryGetValue(key, out var cached)) return cached;
         var family = Family(face.Family);
         var typeface = new Typeface(
@@ -80,8 +81,12 @@ internal sealed class WpfGlyphMeasurer : IGlyphMeasurer
         FontFamily? found = null;
         try
         {
+            if (string.IsNullOrWhiteSpace(family) || family.Length > 128 || family.StartsWith('.')
+                || family != family.Trim() || family.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
+            const FileAttributes unavailable = FileAttributes.ReparsePoint | FileAttributes.Offline;
             string folder = Path.Combine(CloudFontsRoot, family);
-            if (family.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && Directory.Exists(folder))
+            if (Directory.Exists(CloudFontsRoot) && (File.GetAttributes(CloudFontsRoot) & unavailable) == 0
+                && Directory.Exists(folder) && (File.GetAttributes(folder) & unavailable) == 0)
             {
                 found = Fonts.GetFontFamilies(folder + Path.DirectorySeparatorChar)
                     .FirstOrDefault(f => f.FamilyNames.Values.Any(n => n.Equals(family, StringComparison.OrdinalIgnoreCase)));

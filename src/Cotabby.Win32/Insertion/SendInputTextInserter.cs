@@ -3,6 +3,7 @@ using Cotabby.Core.Insertion;
 using Cotabby.Core.Suggestions;
 using Cotabby.Core.Support;
 using Cotabby.Win32.Clipboard;
+using Cotabby.Win32.Focus;
 using Microsoft.Extensions.Logging;
 
 namespace Cotabby.Win32.Insertion;
@@ -39,6 +40,26 @@ public sealed class SendInputTextInserter : ITextInserter
     // Held from the first key of an insertion until its clipboard restore, so the next paste
     // never saves the suggestion as the user's clipboard.
     private readonly SemaphoreSlim _gate = new(1, 1);
+    // Owned by the active edit under _gate, including its paste or repair waits.
+    private Func<bool>? _sameVisit;
+    private bool _sent;
+    private bool VisitIsCurrent => !_stopped && (_sameVisit?.Invoke() ?? true);
+    private volatile bool _stopped;
+    private volatile bool _allowClipboardPaste = true;
+
+    public bool AllowClipboardPaste
+    {
+        get => _allowClipboardPaste;
+        set => _allowClipboardPaste = value;
+    }
+
+    /// <summary>The gate remains held until any outstanding paste has restored the clipboard.</summary>
+    public async Task StopAsync()
+    {
+        _stopped = true;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        _gate.Release();
+    }
 
     /// <param name="clipboardContext">Told about every paste, so it does not take one for a copy by the user.</param>
     /// <param name="focus">Reads the field after a typed edit, so keys the host dropped can be sent again.</param>
@@ -82,19 +103,32 @@ public sealed class SendInputTextInserter : ITextInserter
         FocusedField target, int deleteCount, string text, Func<FocusedField, bool> stillCurrent) =>
         ReplaceCoreAsync(target, deleteCount, text, CancellationToken.None, stillCurrent);
 
+    public Task<SuggestionEdit> ApplyDuringFocusAsync(FocusedField target, int deleteCount, string text,
+        Func<bool> sameVisit, Func<FocusedField, bool> stillCurrent) =>
+        ReplaceCoreAsync(target, deleteCount, text, CancellationToken.None,
+            live => sameVisit() && stillCurrent(live), sameVisit);
+
     private async Task<SuggestionEdit> ReplaceCoreAsync(
-        FocusedField target, int deleteCount, string text, CancellationToken ct, Func<FocusedField, bool>? stillCurrent)
+        FocusedField target, int deleteCount, string text, CancellationToken ct, Func<FocusedField, bool>? stillCurrent,
+        Func<bool>? sameVisit = null)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
+        _sameVisit = sameVisit;
+        _sent = false;
         Task? restore = null;
         try
         {
+            if (target.ProcessId <= 0 || !VisitIsCurrent || !AllowClipboardPaste && SyntheticKeys.HasLineBreak(text))
+                return SuggestionEdit.Stale;
             // Bypass both the keystroke burst and its drop-repair heuristic.
             // An uncertain window-message outcome must never fall back to typing.
-            if (stillCurrent is not null && NotepadEdit.Handles(target, deleteCount, text))
+            // Keep the established package restriction for the privileged native
+            // replacement path. Other editors use the verified keyboard route.
+            if (stillCurrent is not null && NotepadEdit.Handles(target, deleteCount, text)
+                && ProcessNames.IsPackagedNotepad(target.ProcessId))
             {
                 var result = NotepadEdit.Apply(target, text, () => _focus?.Refresh(readHostText: true),
-                    stillCurrent, new NotepadEditor(target));
+                    stillCurrent, new NotepadEditor(target, sameVisit));
                 _logger.LogInformation("Inserter (Notepad {Method}) chars={Chars} result={Result}",
                     NotepadEdit.NeedsKeys(text) ? "unicode" : "EM_REPLACESEL", text.Length, result);
                 return result;
@@ -104,7 +138,8 @@ public sealed class SendInputTextInserter : ITextInserter
             {
                 try
                 {
-                    if (_focus?.Refresh(readHostText: true) is { } live && stillCurrent!(live)) return true;
+                    if (_focus?.Refresh(readHostText: true) is { } live && target.IsSameField(live)
+                        && stillCurrent!(live)) return true;
                 }
                 catch (Exception ex)
                 {
@@ -130,13 +165,15 @@ public sealed class SendInputTextInserter : ITextInserter
             (bool inserted, restore) = await EditLockedAsync(target, backspaces, text, StillPlanned, ct).ConfigureAwait(false);
             // A failed clipboard preparation can also lead to a pending key burst.
             // The Notepad document is checked by the coordinator without replay.
-            bool verifyOnly = stillCurrent is not null && target.IsNotepadDocument && deleteCount == 0;
+            bool verifyOnly = stillCurrent is not null && target.HasBoundDocument && deleteCount == 0;
             if (inserted && restore is null && !verifyOnly)
                 await RepairAsync(target, before, deleteCount, text, ct).ConfigureAwait(false);
-            return inserted ? SuggestionEdit.Applied : stale ? SuggestionEdit.Stale : SuggestionEdit.Failed;
+            if (inserted) return SuggestionEdit.Applied;
+            return !_sent && (stale || !VisitIsCurrent) ? SuggestionEdit.Stale : SuggestionEdit.Failed;
         }
         finally
         {
+            _sameVisit = null;
             ReleaseAfter(restore);
         }
     }
@@ -187,6 +224,7 @@ public sealed class SendInputTextInserter : ITextInserter
         for (int waited = 0; waited <= VerifyTimeoutMs; waited += VerifyPollMs)
         {
             await Task.Delay(VerifyPollMs, ct).ConfigureAwait(false);
+            if (!VisitIsCurrent) return;
             live = ReadPreceding(target);
             if (live is null) return;
             // The edit is there, possibly followed by what the user typed since.
@@ -230,9 +268,10 @@ public sealed class SendInputTextInserter : ITextInserter
 
         // The text itself is logged at Debug only, so the default log never holds it.
         bool typed = SyntheticKeys.CanType(text);
+        bool paste = !typed && AllowClipboardPaste;
         _logger.LogInformation(
             "Inserter ({Path}) {Len} chars target.pid={Pid} target.proc={Proc}",
-            typed ? "unicode" : "clipboard paste", text.Length, target.ProcessId, target.ProcessName);
+            typed ? "unicode" : paste ? "clipboard paste" : "unicode bursts", text.Length, target.ProcessId, target.ProcessName);
         _logger.LogDebug("Inserter text \"{Text}\" hex={Hex}", LogText.Escape(text), LogText.Hex(text));
 
         if (typed)
@@ -240,7 +279,10 @@ public sealed class SendInputTextInserter : ITextInserter
             if (!await SendBackspacesAsync(target, backspaces, ct).ConfigureAwait(false)) return (false, null);
             return (Send(target, () => KeySender.SendText(text), "text"), null);
         }
-        return await PasteAsync(target, backspaces, text, stillPlanned, ct).ConfigureAwait(false);
+        if (paste) return await PasteAsync(target, backspaces, text, stillPlanned, ct).ConfigureAwait(false);
+        if (SyntheticKeys.HasLineBreak(text) || !stillPlanned()) return (false, null);
+        if (!await SendBackspacesAsync(target, backspaces, ct).ConfigureAwait(false)) return (false, null);
+        return (await TypeInBurstsAsync(target, text, ct).ConfigureAwait(false), null);
     }
 
     /// <summary>
@@ -250,7 +292,7 @@ public sealed class SendInputTextInserter : ITextInserter
     private async Task<(bool Inserted, Task? Restore)> PasteAsync(
         FocusedField target, int backspaces, string text, Func<bool> stillPlanned, CancellationToken ct)
     {
-        if (!ForegroundTarget.Holds(target))
+        if (!VisitIsCurrent || !ForegroundTarget.Holds(target))
         {
             _logger.LogInformation("Paste skipped: the target field no longer has the keyboard.");
             return (false, null);
@@ -259,7 +301,8 @@ public sealed class SendInputTextInserter : ITextInserter
         _clipboardContext?.BeginOwnWrite();
         ClipboardSnapshot? saved = null;
         uint ownSequence = 0;
-        bool wrote = await Task.Run(() => ClipboardSwap.TryReplaceWithText(text, out saved, out ownSequence))
+        bool wrote = await Task.Run(() => AllowClipboardPaste && VisitIsCurrent
+            && ClipboardSwap.TryReplaceWithText(text, out saved, out ownSequence))
             .ConfigureAwait(false);
         if (!wrote)
         {
@@ -355,7 +398,12 @@ public sealed class SendInputTextInserter : ITextInserter
         bool first = true;
         foreach (var burst in SyntheticKeys.Bursts(text))
         {
-            if (!first) await Task.Delay(BurstGapMs, ct).ConfigureAwait(false);
+            if (!first)
+            {
+                await Task.Delay(BurstGapMs, ct).ConfigureAwait(false);
+                if (_stopped || _focus?.Refresh(readHostText: true) is not { } current
+                    || !TypingPrediction.IsSameCaretPlace(target, current)) return false;
+            }
             first = false;
             if (!Send(target, () => KeySender.SendText(burst), "text")) return false;
         }
@@ -365,11 +413,12 @@ public sealed class SendInputTextInserter : ITextInserter
     /// <summary>Sends one batch if the target still has the keyboard. False when it did not go out whole.</summary>
     private bool Send(FocusedField target, Func<bool> send, string what)
     {
-        if (!ForegroundTarget.Holds(target))
+        if (!ForegroundTarget.Holds(target) || !VisitIsCurrent)
         {
             _logger.LogInformation("Inserter stopped before {What}: the target field no longer has the keyboard.", what);
             return false;
         }
+        _sent = true;
         if (send()) return true;
         _logger.LogWarning("SendInput did not take all {What} keys.", what);
         return false;

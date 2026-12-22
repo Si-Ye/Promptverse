@@ -13,6 +13,51 @@ public sealed class SettingsStoreTests : IDisposable
 
     public SettingsStoreTests() => _store = SettingsStore.InDirectory(_directory);
 
+    [Fact]
+    public void AlignmentDefaultsToAutomaticWithoutChangingExistingAppearance()
+    {
+        var settings = SettingsStore.Parse("""
+            {"GhostFontFamily":"Consolas","GhostTextSizeMultiplier":1.3,"GhostTextOpacity":0.6,"ShowAcceptanceHint":false}
+            """);
+        Assert.Equal(default, settings.AlignmentFor("Notepad"));
+        Assert.Empty(settings.AppAlignments);
+        Assert.Equal("Consolas", settings.GhostFontFamily);
+        Assert.Equal(1.3, settings.GhostTextSizeMultiplier);
+        Assert.Equal(0.6, settings.GhostTextOpacity);
+        Assert.False(settings.ShowAcceptanceHint);
+    }
+
+    [Fact]
+    public void PerAppAutomaticIsDistinctFromFollowingTheGlobalAdjustment()
+    {
+        var global = new GhostAlignment(1.5, -2, 1);
+        var settings = new AppSettings { InlineAlignment = global };
+        settings.AppAlignments["notepad"] = default;
+        settings.AppAlignments["Code"] = new(-1, 0.5, -0.5);
+        _store.Save(settings);
+        var loaded = _store.Load();
+        Assert.Equal(default, loaded.AlignmentFor("Notepad"));
+        Assert.Equal(new GhostAlignment(-1, 0.5, -0.5), loaded.AlignmentFor("CODE"));
+        Assert.Equal(global, loaded.AlignmentFor("code-insiders"));
+        Assert.Equal(global, loaded.AlignmentFor(null));
+        Assert.True(loaded.AppAlignments.Remove("NOTEPAD"));
+        Assert.Equal(global, loaded.AlignmentFor("Notepad"));
+    }
+
+    [Fact]
+    public void InvalidAppKeysAndExtremeOffsetsAreSanitizedIndependently()
+    {
+        var settings = SettingsStore.Parse("""
+            {"Enabled":false,"InlineAlignment":{"X":-500,"Y":1000,"Size":50},
+             "AppAlignments":{"  notepad.EXE ":{"Y":1},"NOTEPAD":{"X":2},"a/b":{},".exe":{}," ":{},"*":{}}}
+            """);
+        Assert.False(settings.Enabled);
+        Assert.Equal(new GhostAlignment(-12, 12, 6), settings.InlineAlignment);
+        Assert.Single(settings.AppAlignments);
+        Assert.Equal(new GhostAlignment(2, 0, 0), settings.AlignmentFor("notepad"));
+        Assert.Empty(SettingsStore.Parse("""{"AppAlignments":null}""").AppAlignments);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);

@@ -96,7 +96,8 @@ internal static class AppearancePane
                 GhostFontSizeLimits.MinimumCeiling, GhostFontSizeLimits.MaximumCeiling, 1, v => $"{v:0}",
                 s => s.GhostFontSizeCeiling,
                 (s, v) => (s.GhostFontSizeCeiling, s.GhostFontSizeFloor) = (v, Math.Min(s.GhostFontSizeFloor, v)))
-                .Tagged("largest maximum ceiling cap limit max too big oversized point size clamp font")));
+                .Tagged("largest maximum ceiling cap limit max too big oversized point size clamp font")),
+        AlignmentCard.Build(r));
 
     private static double Mirror(double fade) => Math.Round(FastestFade + SlowestFade - fade, 2);
 
@@ -140,7 +141,7 @@ internal static class AppearancePane
         return frame;
     }
 
-    private static void ApplySample(TextBlock sample, AppSettings settings)
+    internal static void ApplySample(TextBlock sample, AppSettings settings)
     {
         if (WindowsFontFamilies.Find(settings.GhostFontFamily) is { } family)
             sample.FontFamily = family;
@@ -155,7 +156,7 @@ internal static class AppearancePane
             sample.Themed(TextBlock.ForegroundProperty, "TextSecondary");
     }
 
-    private static Border PreviewFrame(UIElement child) =>
+    internal static Border PreviewFrame(UIElement child) =>
         new Border
         {
             CornerRadius = new CornerRadius(8),

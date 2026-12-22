@@ -30,6 +30,7 @@ public sealed class SuggestionCoordinatorPinyinTests : CoordinatorHarness
     private static FocusedField Editor(string prefix, string tail = "") =>
         Fields.Text(prefix + tail, "ChatGPT") with
         {
+            Capabilities = new(SelectionSource.AutomationRange, WebText: true),
             FieldId = "composer", ClassName = "tiptap ProseMirror", ImeLanguageId = 0x0804, CaretOffset = prefix.Length,
         };
 
@@ -117,7 +118,7 @@ public sealed class SuggestionCoordinatorPinyinTests : CoordinatorHarness
         before = reason switch
         {
             "missing-value" => before with { SingleBreakValueConfirmed = false },
-            "other-app" => before with { ProcessName = "notepad" },
+            "other-app" => before with { ProcessName = "notepad", Capabilities = default },
             "unknown-field" => before with { FieldId = "" },
             "selection" => before with { HasSelection = true },
             "two-lines" => before with { Text = "\n\n" },

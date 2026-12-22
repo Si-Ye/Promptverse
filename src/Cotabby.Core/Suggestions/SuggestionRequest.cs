@@ -8,6 +8,15 @@ namespace Cotabby.Core.Suggestions;
 /// </summary>
 public sealed record SuggestionRequest
 {
+    // Enabled only during an explicit diagnostic session. The coordinator and
+    // final normalizer share one flag per request, never a copy of the response.
+    internal sealed class FilterObservation
+    {
+        public bool Filtered { get; set; }
+    }
+
+    internal FilterObservation? Observation { get; init; }
+
     /// <summary>Correlation id that joins the coordinator, engine and inserter log lines.</summary>
     public required string RequestId { get; init; }
 

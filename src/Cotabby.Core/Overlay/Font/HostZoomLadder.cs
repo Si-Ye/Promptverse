@@ -1,5 +1,3 @@
-using Cotabby.Core.Context;
-
 namespace Cotabby.Core.Overlay.Font;
 
 /// <summary>
@@ -21,6 +19,8 @@ public static class HostZoomLadder
 
         /// <summary>An Electron app: zoom levels of 1.2 each, in half steps.</summary>
         Electron,
+        /// <summary>Use the closest measured factor, irrespective of the embedding application.</summary>
+        Measured,
     }
 
     public static readonly double[] ChromeFactors =
@@ -34,14 +34,14 @@ public static class HostZoomLadder
     /// <summary>How far a measurement may sit from a ladder size and still be it.</summary>
     public const double Tolerance = 0.01;
 
-    public static IReadOnlyList<double> Factors(Kind kind) =>
-        kind == Kind.ChromeBrowser ? ChromeFactors : ElectronFactors;
+    private static readonly double[] MeasuredFactors = ChromeFactors.Concat(ElectronFactors).Distinct().Order().ToArray();
 
-    /// <summary>The ladder a host paints on, or null when it is not a Chromium host.</summary>
-    public static Kind? For(string? processName) =>
-        BrowserAppDetector.IsChromiumBrowser(processName) ? Kind.ChromeBrowser
-        : BrowserAppDetector.IsElectronEditor(processName) ? Kind.Electron
-        : null;
+    public static IReadOnlyList<double> Factors(Kind kind) => kind switch
+    {
+        Kind.Measured => MeasuredFactors,
+        Kind.ChromeBrowser => ChromeFactors,
+        _ => ElectronFactors,
+    };
 
     /// <summary>
     /// The reported size times the factor nearest the measured size, when the measurement lies

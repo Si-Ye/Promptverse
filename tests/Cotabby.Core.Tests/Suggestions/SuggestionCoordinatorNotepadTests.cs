@@ -5,6 +5,39 @@ namespace Cotabby.Core.Tests.Suggestions;
 public sealed class SuggestionCoordinatorNotepadTests : CoordinatorHarness
 {
     [Theory]
+    [InlineData(" ")]
+    [InlineData("\u00A0")]
+    [InlineData("")]
+    public async Task LongerDraftAloneDoesNotPublishTheNewSpace(string publication)
+    {
+        Coordinator.Settings = Coordinator.Settings with
+        {
+            UsesEndpoint = true, StreamWhileGenerating = false, PredictAheadWhileTyping = false, DebounceMs = 10,
+        };
+        Engine.Completion = _ => "";
+        var note = Fields.Text("你好", "Notepad") with
+        {
+            FieldId = "editor", ClassName = "RichEditD2DPT", WindowTitle = "Draft",
+            NativeWindowHandle = 12, ForegroundWindowHandle = 37,
+        };
+        Focus.Focus(note);
+        await KeysHandled();
+        Type(" ");
+        await Settled();
+        Assert.NotEmpty(Engine.Requests);
+        Engine.Requests.Clear();
+        const string draft = "We plan to visit";
+        Focus.Replace(note with { Text = draft, CaretOffset = draft.Length });
+        Hook.Press(Keys.Char(' '));
+        await Task.Delay(115);
+        Assert.Empty(Engine.Requests);
+        if (publication.Length != 0) Focus.Append(publication);
+        await Settled();
+        if (publication.Length == 0) Assert.Empty(Engine.Requests);
+        else Assert.Equal(draft + " ", Assert.Single(Engine.Requests).Prefix.Replace('\u00A0', ' '));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OnlyAnAutomaticLocalContinuationPreservesTheCheckpointAfterPublication(bool endpoint)

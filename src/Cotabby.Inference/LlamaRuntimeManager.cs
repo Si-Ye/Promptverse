@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 using Cotabby.Core.Models;
 using LLama;
 using LLama.Common;
@@ -13,6 +15,19 @@ namespace Cotabby.Inference;
 /// </summary>
 public sealed class LlamaRuntimeManager : IAsyncDisposable
 {
+    // Opt in per process for repeatable offline checks. Never persist a driver choice
+    // or load a native path supplied by the environment.
+    private static readonly Lazy<bool> CpuOnly = new(() =>
+    {
+        if (Environment.GetEnvironmentVariable("COTABBY_CPU_ONLY") != "1") return false;
+        string level = Avx512F.IsSupported ? "avx512" : Avx2.IsSupported ? "avx2" : Avx.IsSupported ? "avx" : "noavx";
+        string dir = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? Path.Combine(AppContext.BaseDirectory, "runtimes", "win-arm64", "native")
+            : Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", level);
+        NativeLibraryConfig.All.WithLibrary(Path.Combine(dir, "llama.dll"), Path.Combine(dir, "mtmd.dll"));
+        return true;
+    });
+
     private readonly ILogger<LlamaRuntimeManager> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -61,11 +76,13 @@ public sealed class LlamaRuntimeManager : IAsyncDisposable
             // One logical core stays free for the UI and UI Automation, so prompt evaluation on
             // the CPU never starves keystroke delivery.
             int threads = Math.Max(1, Environment.ProcessorCount - 1);
+            bool cpuOnly = CpuOnly.Value;
             var parameters = new ModelParams(path)
             {
                 ContextSize = (uint)model.ContextLength,
                 // Offloads every layer when the Vulkan backend is present. The CPU backend ignores it.
-                GpuLayerCount = 999,
+                GpuLayerCount = cpuOnly ? 0 : 999,
+                NoKqvOffload = cpuOnly,
                 Threads = threads,
                 BatchThreads = threads,
                 BatchSize = 512,
@@ -88,7 +105,7 @@ public sealed class LlamaRuntimeManager : IAsyncDisposable
                 {
                     (weights, context) = await LoadWeightsAndContextAsync(parameters, ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!cpuOnly && ex is not OperationCanceledException)
                 {
                     // An integrated or small GPU can run out of memory for the weights or the
                     // context. The CPU still runs the model, and no model at all would be worse.

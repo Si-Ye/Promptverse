@@ -82,6 +82,9 @@ public sealed class ImeCompositionTracker
                 if (--_composedKeys <= 0) EndComposition();
                 return false;
             case KeyKind.Character when !ev.HasNonShiftModifier:
+                // A Unicode packet already carries text. The active keyboard layout
+                // alone does not turn those units into phonetic keystrokes.
+                if (!was && ev.VirtualKey == RawKey.VkPacket) return false;
                 if (was && !observedPinyinSeparator && CommitsComposition(ev.Character))
                 {
                     EndComposition();

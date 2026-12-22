@@ -460,7 +460,7 @@ public sealed class TypingHistoryStore : ISuggestionHistoryProvider, ITypingHist
     {
         int countBefore = _records.Count;
         if (_status != TypingHistoryStatus.Ready || !_preferences.IsRecording
-            || field is null || field.IsSecure || IsTerminal(field)
+            || field is null || field.IsSecure || field.Capabilities.Composing || IsTerminal(field)
             || _preferences.ExcludedApps.Contains(field.ProcessName, StringComparer.OrdinalIgnoreCase))
         {
             FinishActiveRecording();

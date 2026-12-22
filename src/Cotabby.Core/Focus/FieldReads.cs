@@ -21,7 +21,7 @@ public static class FieldReads
     {
         if (field.CaretOffset != 0 || field.HasSelection || field.IsSecure || field.IsOffscreen
             || field.HostIsPredicting || string.IsNullOrWhiteSpace(field.Text)
-            || !BrowserAppDetector.IsChromiumBrowser(field.ProcessName)) return field;
+            || !field.Capabilities.WebText) return field;
         bool unnamedObject = field.Text == "\uFFFC" && field.Label.Length == 0 && field.HelpText.Length == 0;
         if (unnamedObject || field.Text == field.Label || field.Text == field.HelpText)
             return confirmsEmpty() ? field with { Text = "" } : field;
@@ -49,9 +49,38 @@ public static class FieldReads
     public static bool MayHaveComposerBreak(FocusedField field) =>
         field.Text is "\n" or "\r" && field.CaretOffset == 0 && field.FieldId.Length > 0
         && !field.HasSelection && !field.IsSecure && !field.IsOffscreen && !field.HostIsPredicting
-        && (field.ProcessName.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase)
-            || field.ProcessName.Equals("Codex", StringComparison.OrdinalIgnoreCase))
-        && (field.ClassName.Length == 0 || field.ClassName.Split(' ').Contains("ProseMirror"));
+        && field.Capabilities.WebText && field.ClassName.Split(' ').Contains("ProseMirror");
+
+    public static bool ContainsLine(ScreenRect field, ScreenRect line) =>
+        !field.IsEmpty && !line.IsEmpty && double.IsFinite(field.Right) && double.IsFinite(field.Bottom)
+        && line.X >= field.X - 1 && line.Y >= field.Y - 1
+        && line.Right <= field.Right + 1 && line.Bottom <= field.Bottom + 1;
+
+    /// <summary>Two sources agree on the insertion column but disagree on glyph height.
+    /// A card can avoid the entire line when its measured final character also agrees.</summary>
+    public static FocusedField WithLineBand(FocusedField field, ScreenRect native, ScreenRect last)
+    {
+        var caret = field.CaretRect;
+        var line = field.CaretLineRect;
+        if (field.IsSecure || field.HasSelection || field.IsOffscreen || field.CaretIsEstimated
+            || field.Capabilities.Composing || field.HostIsPredicting || native.Height < 6 || native.Width > native.Height
+            || !IsUsableCaret(native, field.FieldRect) || !IsUsableCaret(caret, field.FieldRect)
+            || Math.Abs(caret.Height - native.Height) <= 2) return field;
+        if (Math.Abs(native.X - caret.X) > 2 || Math.Abs(native.Y - caret.Y) > 2)
+            return field with { CaretIsEstimated = true, CaretSource = CaretGeometrySource.Unknown };
+        if (!ContainsLine(field.FieldRect, line) || !ContainsLine(line, last)
+            || Math.Abs(line.Y - caret.Y) > 2 || Math.Abs(line.Right - caret.X) > 2
+            || Math.Abs(last.Right - caret.X) > 2 || Math.Abs(last.Y - line.Y) > 2
+            || Math.Abs(last.Bottom - line.Bottom) > 2 || Math.Max(native.Bottom, caret.Bottom) > line.Bottom + 2)
+            return field with { CaretIsEstimated = true, CaretSource = CaretGeometrySource.Unknown };
+        double top = Math.Min(line.Y, Math.Min(caret.Y, native.Y));
+        double bottom = Math.Max(line.Bottom, Math.Max(caret.Bottom, native.Bottom));
+        return field with
+        {
+            CaretRect = new(caret.X, top, 1, bottom - top),
+            CaretSource = CaretGeometrySource.LineBand,
+        };
+    }
 
     /// <summary>A provider can report a vertical insertion point as a zero-width text range.</summary>
     public static ScreenRect NormalizeCaret(ScreenRect caret) =>

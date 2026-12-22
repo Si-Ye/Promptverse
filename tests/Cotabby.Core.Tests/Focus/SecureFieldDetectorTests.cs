@@ -4,6 +4,144 @@ namespace Cotabby.Core.Tests.Focus;
 
 public sealed class SecureFieldDetectorTests
 {
+    [Theory]
+    [InlineData("短信验证代码")]
+    [InlineData("身份验证代码")]
+    [InlineData("使用手机收到的六位数登录代码")]
+    [InlineData("手机校验代码")]
+    [InlineData("一次性登录代码")]
+    [InlineData("請輸入簡訊傳送的驗證代碼")]
+    [InlineData("ＡＰＩ　Ｋｅｙ")]
+    [InlineData("Ｒｅｆｒｅｓｈ＿Ｔｏｋｅｎ")]
+    [InlineData("ＯＴＰ")]
+    [InlineData("Client secret")]
+    [InlineData("API token")]
+    [InlineData("Enter the 6-digit code sent by SMS")]
+    [InlineData("Enter the code delivered to your phone")]
+    public void AuthenticationIntentSurvivesWordingAndWidthVariants(string purpose)
+    {
+        Assert.True(SecureFieldDetector.IsProtected(purpose, null, null));
+        Assert.True(SecureFieldDetector.IsProtected("draft", purpose, ""));
+        Assert.True(SecureFieldDetector.IsProtected("draft", "", purpose));
+    }
+
+    [Fact]
+    public void CombineOnlyTheMetadataOfTheCurrentField()
+    {
+        Assert.True(SecureFieldDetector.IsProtected("entry", "Code", "We sent an SMS"));
+        Assert.True(SecureFieldDetector.IsProtected("refresh", "token", ""));
+        Assert.True(SecureFieldDetector.IsProtected("登录", "", "请输入代码"));
+        Assert.False(SecureFieldDetector.IsProtected("entry", "Discount code", "Save 10%"));
+        Assert.False(SecureFieldDetector.IsProtected("search", "代码搜索", "查找示例"));
+        Assert.False(SecureFieldDetector.IsProtected("note", "Tokenization", "Secretary"));
+    }
+
+    [Theory]
+    [InlineData("TOTP code")]
+    [InlineData("HOTP code")]
+    [InlineData("MFA code")]
+    [InlineData("Enter your 2FA code")]
+    [InlineData("Enter the code from your authenticator app")]
+    [InlineData("One-time passcode")]
+    [InlineData("otpsms")]
+    [InlineData("OTPEmail")]
+    [InlineData("secondFactorCode")]
+    [InlineData("请输入OTP码")]
+    [InlineData("动态验证码")]
+    [InlineData("动态码")]
+    [InlineData("Recovery PIN")]
+    [InlineData("T.O.T.P.")]
+    [InlineData("验证码（短信）")]
+    [InlineData("本机验证器中的代码")]
+    public void ASecretPurposeIsProtectedInEveryMetadataSlot(string marker)
+    {
+        Assert.True(SecureFieldDetector.IsSecretIdentifier(marker));
+        Assert.True(SecureFieldDetector.IsSecure(marker, "", "Edit"));
+        Assert.True(SecureFieldDetector.IsSecure("", marker, "Edit"));
+        Assert.True(SecureFieldDetector.IsSecure("", "", marker));
+    }
+
+    [Fact]
+    public void AuthenticationMethodsAndDeliveryChannelsComposeInEitherOrder()
+    {
+        foreach (var method in new[] { "OTP", "TOTP", "HOTP", "MFA", "2FA" })
+        foreach (var qualifier in new[] { "SMS", "email", "phone", "code", "authenticator", "verification", "token", "input", "login" })
+        foreach (var separator in new[] { "", " ", "_", ".", "-", "\u200B" })
+        foreach (var form in new[] { method + separator + qualifier, qualifier + separator + method })
+        foreach (var value in new[] { form, form.ToLowerInvariant(), form.ToUpperInvariant() })
+        {
+            Assert.True(SecureFieldDetector.IsSecretIdentifier(value), value);
+            Assert.True(SecureFieldDetector.IsSecure(value), value);
+        }
+    }
+
+    [Theory]
+    [InlineData("hotpink")]
+    [InlineData("pinboard")]
+    [InlineData("spinningSpeed")]
+    [InlineData("Search")]
+    [InlineData("Promo code")]
+    [InlineData("Please enter the discount code")]
+    [InlineData("shippingAddress")]
+    [InlineData("hotpot")]
+    [InlineData("pinnedTitle")]
+    [InlineData("Postal PIN code")]
+    public void UnrelatedWordsDoNotBecomeCredentials(string value)
+    {
+        Assert.False(SecureFieldDetector.IsSecretIdentifier(value));
+        Assert.False(SecureFieldDetector.IsSecure(value));
+    }
+
+    [Theory]
+    [InlineData("api_secret")]
+    [InlineData("private_key")]
+    [InlineData("recovery_code")]
+    [InlineData("authentication_code")]
+    [InlineData("settings.API-Secret.TextBox")]
+    [InlineData("profile/recoveryCode_2")]
+    [InlineData("payment[card_number]")]
+    [InlineData("user.passphrase")]
+    [InlineData("user\u200bprivate\u200bkey")]
+    [InlineData("sécurité_code_de_sécurité")]
+    [InlineData("账号_验证码")]
+    [InlineData("foo.otp.input")]
+    [InlineData("smsOtpCode")]
+    [InlineData("smsOTPCode")]
+    [InlineData("smsOtpInput")]
+    [InlineData("smsOtp")]
+    [InlineData("smsotpcode")]
+    [InlineData("billingPinCode")]
+    [InlineData("paymentPinInput")]
+    [InlineData("paymentPINInput")]
+    [InlineData("resetPwdInput")]
+    [InlineData("loginPIN")]
+    [InlineData("accountTotpInput")]
+    [InlineData("otpField1")]
+    [InlineData("newPwd")]
+    [InlineData("form2FAResponse")]
+    [InlineData("SMSOTPCode")]
+    [InlineData("deviceMFAInput")]
+    public void SecretIdentifierCoversLabelsAndCompoundNames(string id)
+    {
+        Assert.True(SecureFieldDetector.IsSecretIdentifier(id));
+        Assert.True(SecureFieldDetector.IsSecretIdentifier(new string('z', 160) + "." + id));
+    }
+
+    [Theory]
+    [InlineData("shippingAddress")]
+    [InlineData("hotpink")]
+    [InlineData("hotPink")]
+    [InlineData("pinboard")]
+    [InlineData("spinningSpeed")]
+    [InlineData("promoCode")]
+    [InlineData("authorName")]
+    [InlineData("tokenizer")]
+    [InlineData("API_name")]
+    [InlineData("密码学研究")]
+    [InlineData("resenha")]
+    public void OrdinaryIdentifiersStayAvailable(string id) =>
+        Assert.False(SecureFieldDetector.IsSecretIdentifier(id));
+
     [Fact]
     public void IsSecure_PlainTextField_IsFalse() =>
         Assert.False(SecureFieldDetector.IsSecure("Edit", null, "text field", "Email", null));

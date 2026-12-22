@@ -7,6 +7,8 @@ namespace Cotabby.Core.Tests.Suggestions;
 public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
 {
     private const int ChineseIme = 0x0804;
+    private static FocusedField Web(string text, bool single = false) =>
+        Fields.Text(text, "unlisted", singleLine: single) with { Capabilities = new(SelectionSource.AutomationRange, WebText: true) };
     private static readonly FocusedField Before = Fields.Text("今天", "Codex") with { ImeLanguageId = ChineseIme };
     private static readonly ScreenRect Moved = Before.CaretRect with { X = 52 };
 
@@ -18,7 +20,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [InlineData("输入消息", true)]
     public async Task EmptyWebHintSplitByTheProviderNeedsAnExactFullDocument(string hint, bool help)
     {
-        var segment = Fields.Text(hint[..1], "chrome") with
+        var segment = Web(hint[..1]) with
         {
             ImeLanguageId = ChineseIme, FieldId = "row", CaretOffset = 0,
             Label = help ? "message" : hint, HelpText = help ? hint : "",
@@ -47,7 +49,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [Fact]
     public void AFirstLetterOrMatchingPrefixAloneDoesNotProveAWebHint()
     {
-        var segment = Fields.Text("w", "chrome") with { FieldId = "row", CaretOffset = 0, Label = "wide" };
+        var segment = Web("w") with { FieldId = "row", CaretOffset = 0, Label = "wide" };
         foreach (string? document in new[] { null, "", "w", "wid", "wind", "wide!", "wide ", "wide\n", "Wide" })
         {
             Assert.Same(segment, FieldReads.WithoutEmptyWebHint(segment, () => true, limit =>
@@ -60,7 +62,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
         {
             segment with { IsSecure = true }, segment with { IsOffscreen = true }, segment with { HasSelection = true },
             segment with { HostIsPredicting = true }, segment with { FieldId = "" }, segment with { Text = "x" },
-            segment with { CaretOffset = 1 }, segment with { ProcessName = "notepad" }, segment with { Text = "wi" },
+            segment with { CaretOffset = 1 }, segment with { ProcessName = "notepad", Capabilities = default }, segment with { Text = "wi" },
             segment with { Label = new string('w', 4096) },
         })
         {
@@ -77,7 +79,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [InlineData("请输入内容", true, true)]
     public async Task EmptyWebHintDoesNotBecomeTailTextForTheFirstCommit(string hint, bool single, bool help)
     {
-        var raw = Fields.Text(hint, "chrome", singleLine: single) with
+        var raw = Web(hint, single) with
         {
             ImeLanguageId = ChineseIme, FieldId = "editor", CaretOffset = 0,
             Label = help ? "message" : hint, HelpText = help ? hint : "",
@@ -101,7 +103,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [InlineData("rich", false)]
     public async Task AnUnlabelledEmptyWebObjectDoesNotBlockTheFirstCommit(string id, bool single)
     {
-        var raw = Fields.Text("\uFFFC", "chrome", singleLine: single) with
+        var raw = Web("\uFFFC", single) with
         {
             ImeLanguageId = ChineseIme, FieldId = id, CaretOffset = 0,
         };
@@ -122,7 +124,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [InlineData("\uFFFC")]
     public async Task LiteralTextMatchingTheHintRemainsAfterTheCaret(string text)
     {
-        var raw = Fields.Text(text, "chrome") with
+        var raw = Web(text) with
         {
             ImeLanguageId = ChineseIme, FieldId = "editor", CaretOffset = 0, Label = text == "\uFFFC" ? "" : text,
         };
@@ -143,7 +145,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [InlineData("\uFFFC\uFFFC")]
     public void ArbitraryUnlabelledTextIsNotAnEmptyObject(string text)
     {
-        var field = Fields.Text(text, "chrome") with { CaretOffset = 0 };
+        var field = Web(text) with { CaretOffset = 0 };
         Assert.Same(field, FieldReads.WithoutEmptyWebHint(field, () => throw new InvalidOperationException()));
     }
 
@@ -157,7 +159,7 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [InlineData("password")]
     public async Task AWebHintNeverExcusesReplacingRealTextOrChangingTarget(string reason)
     {
-        var raw = Fields.Text(reason == "trailing" ? "other" : "wide", "chrome") with
+        var raw = Web(reason == "trailing" ? "other" : "wide") with
         {
             ImeLanguageId = ChineseIme, FieldId = "original", Label = "wide", CaretOffset = 0,
             HasSelection = reason == "selection", IsSecure = reason == "password",
@@ -179,11 +181,11 @@ public sealed class SuggestionCoordinatorImeCaretTests : CoordinatorHarness
     [Fact]
     public void EmptyValueIsQueriedOnlyForAPotentialBrowserHint()
     {
-        var field = Fields.Text("wide", "chrome") with { CaretOffset = 0, Label = "wide" };
+        var field = Web("wide") with { CaretOffset = 0, Label = "wide" };
         foreach (var unchanged in new[]
         {
             field with { IsSecure = true }, field with { HasSelection = true },
-            field with { ProcessName = "notepad" }, field with { ProcessName = "Codex" },
+            field with { ProcessName = "notepad", Capabilities = default }, field with { ProcessName = "Codex", Capabilities = default },
             field with { IsOffscreen = true }, field with { CaretOffset = 1 },
             field with { Text = "wide " }, field with { Text = "real" }, field with { Text = "" },
         })

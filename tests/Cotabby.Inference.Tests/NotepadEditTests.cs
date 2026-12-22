@@ -66,7 +66,9 @@ public sealed class NotepadEditTests
         Assert.False(NotepadEdit.Handles(Target, 0, new string('字', SyntheticKeys.MaxTypedChars + 1)));
         Assert.False(NotepadEdit.Handles(Target, 0, "第一行\n第二行"));
         Assert.False(NotepadEdit.Handles(Target, 1, Insertion));
-        Assert.False(NotepadEdit.Handles(Target with { ProcessName = "Other" }, 0, Insertion));
+        Assert.True(NotepadEdit.Handles(Target with { ProcessName = "Other" }, 0, Insertion));
+        Assert.False(NotepadEdit.Handles(Target with { NativeWindowHandle = 0 }, 0, Insertion));
+        Assert.False(NotepadEdit.Handles(Target with { KeyboardFocusHandle = 95 }, 0, Insertion));
         Assert.False(NotepadEdit.Handles(Target with { ClassName = "Edit" }, 0, Insertion));
     }
 

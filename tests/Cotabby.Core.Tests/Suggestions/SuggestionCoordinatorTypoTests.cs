@@ -107,6 +107,25 @@ public sealed class SuggestionCoordinatorTypoTests : CoordinatorHarness
     }
 
     [Fact]
+    public async Task ASecondTabDuringCorrectionHandoffBelongsToThePendingContinuation()
+    {
+        Type("hello teh ");
+        await Shown("the");
+        bool held = false;
+        Overlay.OnHide = () =>
+        {
+            Overlay.OnHide = null;
+            held = Hook.Hit(Keys.Tab());
+        };
+        Assert.True(Hook.Hit(Keys.Tab()));
+        await HoldEnded();
+        await KeysHandled();
+        Assert.True(held);
+        Assert.Equal("hello the world", Focus.Current!.Text);
+        Assert.Empty(UiFailures);
+    }
+
+    [Fact]
     public async Task DismissedCorrection_IsNotOfferedAgainForTheSameText()
     {
         Type("hello teh ");

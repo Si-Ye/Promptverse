@@ -1,4 +1,5 @@
 using Cotabby.Core.Focus;
+using Cotabby.Win32.Focus;
 using static Cotabby.Win32.Interop.NativeMethods;
 
 namespace Cotabby.Win32.Insertion;
@@ -12,9 +13,13 @@ public static class ForegroundTarget
     /// <summary>True when the foreground window still holds <paramref name="target"/>.</summary>
     public static bool Holds(FocusedField target)
     {
+        if (target.ProcessId <= 0) return false;
         var foreground = GetForegroundWindow();
-        if (foreground == IntPtr.Zero) return false;
-        GetWindowThreadProcessId(foreground, out uint foregroundPid);
+        if (foreground == IntPtr.Zero || target.ForegroundWindowHandle != 0
+            && target.ForegroundWindowHandle != foreground.ToInt64()) return false;
+        var thread = GetWindowThreadProcessId(foreground, out uint foregroundPid);
+        if (target.KeyboardFocusHandle != 0 && (thread == 0
+            || ImeState.FocusedWindow(thread).ToInt64() != target.KeyboardFocusHandle)) return false;
         return Accepts(target.ProcessId, foregroundPid, () => FieldInForegroundRoot(target.FieldRect, foreground));
     }
 
@@ -22,10 +27,10 @@ public static class ForegroundTarget
     /// The decision behind <see cref="Holds"/>. A field of the foreground process passes. So does
     /// one whose center lies in the foreground window, because a packaged app's window belongs
     /// to ApplicationFrameHost and a console's to conhost while the field reports the app's own
-    /// process. A target without a process id cannot be checked and passes.
+    /// process. Geometry cannot substitute for a missing process identity.
     /// </summary>
     public static bool Accepts(int targetPid, uint foregroundPid, Func<bool> fieldInForegroundRoot) =>
-        targetPid == 0 || foregroundPid == (uint)targetPid || fieldInForegroundRoot();
+        targetPid > 0 && foregroundPid > 0 && (foregroundPid == (uint)targetPid || fieldInForegroundRoot());
 
     /// <summary>
     /// Whether the window under the field's center belongs to the same top-level window as the

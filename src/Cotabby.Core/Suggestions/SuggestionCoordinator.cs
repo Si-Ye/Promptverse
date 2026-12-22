@@ -71,7 +71,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
 
     // When the mode was last read for held keys, and whether a read is under way. UI context only.
     private long _imeObservedAt;
-    private bool _imeReobserving;
+    private TaskCompletionSource? _imeReadWakeup;
     private readonly SendOrPostCallback _handleEvent;
 
     private volatile SuggestionSettings _settings = SuggestionSettings.Default;
@@ -102,6 +102,16 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     private readonly DoubleTapAcceptanceState _doubleTap = new();
     private readonly TypingCadence _cadence = new();
     private volatile string _focusIdentity = "";
+    // The event can arrive while the dispatcher is busy or a key is waiting
+    // for an earlier insertion. Invalidate first, before posting UI work.
+    private readonly object _focusGate = new();
+    private FocusTarget? _eventTarget;
+    private long _focusEpoch;
+    private long _uiFocusEpoch;
+    private sealed record FocusTarget(string Identity, string Process, string Label, string AutomationId, string ClassName);
+    private static FocusTarget TargetOf(FocusedField field) =>
+        new(FocusIdentity(field), field.ProcessName, field.Label, field.AutomationId, field.ClassName);
+    private bool StillFocused(long epoch) => !_disposed && Interlocked.Read(ref _focusEpoch) == epoch;
 
     /// <summary>When the read that set <see cref="_focusIdentity"/> was taken, as a timestamp of the clock.</summary>
     private long _identityReadAt;
@@ -143,15 +153,25 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     private long _lastKeyAt;
     private int _focusedPid;
 
+    // The one word press reserved for a successor keeps the original deadline.
+    // Do not carry the old field or a pending key hold into later frames.
+    private sealed record Handoff(string ParentId, long ExpiresAt, KeyBinding Word);
+
     /// <summary>What the hook thread may accept right now.</summary>
     private sealed record Offer(string RequestId, KeyBinding AcceptWord, KeyBinding AcceptAll,
-        int Offset, string Drawn, string? ContinuationOf);
+        int Offset, string Drawn, Handoff? Link, Func<bool> VisibleAtPress, long FocusEpoch)
+    {
+        public string? ContinuationOf => Link?.ParentId;
+    }
+
+    private sealed record HeldAcceptance(Offer Offer, bool Visible, double PressedAt) : IKeyPressSnapshot;
+    private sealed record HeldContinuation(string RequestId, long ExpiresAt) : IKeyPressSnapshot;
 
     private sealed record AcceptKeyOwnership(
         string RequestId, KeyBinding AcceptWord, long ExpiresAt, FocusedField Field, string Expected,
-        IKeyHold? Hold = null);
+        long FocusEpoch, IKeyHold? Hold = null);
 
-    private sealed record AcceptedTail(string Text, string PrecedingText);
+    private sealed record AcceptedTail(string Text, string PrecedingText, string Identity);
 
     public SuggestionCoordinator(
         IKeyboardHook hook,
@@ -184,6 +204,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     }
 
     public SuggestionMetrics Metrics { get; } = new();
+    public InputDiagnostics Diagnostics { get; init; } = new();
 
     /// <summary>True while an inline feature such as the emoji picker owns the keyboard.</summary>
     public Func<bool>? InlineCaptureActive { get; set; }
@@ -282,6 +303,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _hook.CaptureHeldPress = CaptureHeldPress;
         _hook.KeyEvent += OnKeyEvent;
         _focus.FocusChanged += OnFocusChanged;
         _hook.Start();
@@ -293,6 +315,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _hook.CaptureHeldPress = null;
         _hook.KeyEvent -= OnKeyEvent;
         _focus.FocusChanged -= OnFocusChanged;
         ClearCompositionSnapshot();

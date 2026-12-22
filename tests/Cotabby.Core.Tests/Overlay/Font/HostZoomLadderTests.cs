@@ -50,16 +50,17 @@ public sealed class HostZoomLadderTests
     }
 
     [Theory]
-    [InlineData("chrome", K.ChromeBrowser)]
-    [InlineData("msedge", K.ChromeBrowser)]
-    [InlineData("Code", K.Electron)]
-    [InlineData("Obsidian", K.Electron)]
-    public void ChromiumHostsHaveALadder(string process, K expected) =>
-        Assert.Equal(expected, HostZoomLadder.For(process));
+    [InlineData(1.25)]
+    [InlineData(1.75)]
+    [InlineData(1.2)]
+    [InlineData(1.44)]
+    public void MeasuredWebScaleRecognizesEitherFamilyWithoutNamingTheApp(double ratio) =>
+        Assert.Equal(14 * ratio, Snapped(14 * ratio, 14, K.Measured)!.Value, 5);
 
     [Theory]
-    [InlineData("firefox")]
-    [InlineData("notepad")]
-    [InlineData(null)]
-    public void OtherHostsHaveNone(string? process) => Assert.Null(HostZoomLadder.For(process));
+    [InlineData(0)]
+    [InlineData(1.065)]
+    [InlineData(1.38)]
+    public void AnUnknownMeasuredScaleIsNotForcedOntoAPreset(double ratio) =>
+        Assert.Null(Snapped(14 * ratio, 14, K.Measured));
 }

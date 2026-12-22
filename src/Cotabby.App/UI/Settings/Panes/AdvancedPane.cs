@@ -17,6 +17,12 @@ internal static class AdvancedPane
                     10, 300, 10, v => $"{v:0} ms",
                     s => s.DebounceMs, (s, v) => s.DebounceMs = (int)v)
                     .Tagged("debounce trigger wait pause typing latency")),
+            InputDiagnosticsCard.Build(r),
+            new SettingsCard(T("Text insertion"),
+                r.Toggle(T("Paste long suggestions"),
+                    T("Temporarily use the clipboard for long or multi-line text. When off, long lines are typed in batches and multi-line suggestions cannot be inserted. This does not enable clipboard context."),
+                    s => s.AllowClipboardPaste, (s, v) => s.AllowClipboardPaste = v)
+                    .Tagged("clipboard paste insertion transport 剪贴板 粘贴 写入")),
             new SettingsCard(T("Files"),
                 r.Action(T("Settings File"), settingsPath, T("Open"), () => Ui.OpenPath(settingsPath))
                     .Tagged("path json config preferences location"),

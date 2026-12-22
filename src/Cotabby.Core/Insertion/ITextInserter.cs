@@ -20,6 +20,13 @@ public interface ITextInserter
     /// </summary>
     Task<bool> ReplaceAsync(FocusedField target, int deleteCount, string text, CancellationToken ct);
 
+    /// <summary>Bind an edit to one continuous visit to an editor. An asynchronous
+    /// transport also checks the visit after waiting and between separate sends.</summary>
+    Task<SuggestionEdit> ApplyDuringFocusAsync(FocusedField target, int deleteCount, string text,
+        Func<bool> sameVisit, Func<FocusedField, bool> stillCurrent) =>
+        sameVisit() ? ApplySuggestionAsync(target, deleteCount, text, live => sameVisit() && stillCurrent(live))
+                    : Task.FromResult(SuggestionEdit.Stale);
+
     /// <summary>
     /// Apply a freshly checked suggestion. An inserter which queues edits or prepares a paste
     /// must check again after the wait, before sending any keys. Only a proven no-op returns

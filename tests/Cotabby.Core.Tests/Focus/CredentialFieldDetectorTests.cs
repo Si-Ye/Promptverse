@@ -10,6 +10,14 @@ public sealed class CredentialFieldDetectorTests
         Fields.Text(text, singleLine: singleLine) with { Label = label, HelpText = helpText, AutomationId = id };
 
     [Fact]
+    public void PostalContextAppliesOnlyToItsOwnPin()
+    {
+        Assert.False(CredentialFieldDetector.IsCredentialField(Field("Postal PIN code")));
+        Assert.False(CredentialFieldDetector.IsCredentialField(Field(helpText: "Postal PIN code")));
+        Assert.True(CredentialFieldDetector.IsCredentialField(Field("Postal PIN code or account PIN")));
+    }
+
+    [Fact]
     public void IsCredentialField_GoogleSignInField()
     {
         Assert.True(CredentialFieldDetector.IsCredentialField(Field("Email or phone", "identifierId", "realdeepdark")));

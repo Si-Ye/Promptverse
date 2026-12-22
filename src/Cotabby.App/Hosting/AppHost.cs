@@ -51,6 +51,7 @@ public sealed class AppHost : IAsyncDisposable
     private readonly ILoggerFactory _loggers;
     private readonly HttpClient _http;
     private readonly KeyboardHook _hook;
+    private readonly SendInputTextInserter _inserter;
     private readonly SwitchableFocusTracker _focus;
     private readonly SuggestionEngineRouter _router;
     private readonly SynchronizationContext _ui;
@@ -188,9 +189,18 @@ public sealed class AppHost : IAsyncDisposable
             _logger.LogWarning("{Path} could not be read. Running on the defaults without saving over it.", SettingsStore.Path);
         }
         _hook = new KeyboardHook(loggers.CreateLogger<KeyboardHook>());
-        var focus = _focus = new SwitchableFocusTracker(new UiaFocusTracker(loggers.CreateLogger<UiaFocusTracker>()));
+        var diagnostics = new InputDiagnostics();
+        var focus = _focus = new SwitchableFocusTracker(new UiaFocusTracker(loggers.CreateLogger<UiaFocusTracker>())
+            { Diagnostics = diagnostics, IsExcludedProcess = IsInputExcluded });
+        bool IsInputExcluded(string process)
+        {
+            var excluded = Coordinator?.Settings.BlockedApps;
+            return excluded is null || excluded.Count != 0
+                && (string.IsNullOrWhiteSpace(process) || excluded.Contains(process));
+        }
         var clipboard = new ClipboardTextReader();
-        var inserter = new SendInputTextInserter(loggers.CreateLogger<SendInputTextInserter>(), clipboard, focus);
+        var inserter = _inserter = new SendInputTextInserter(loggers.CreateLogger<SendInputTextInserter>(), clipboard, focus)
+            { AllowClipboardPaste = Settings.AllowClipboardPaste };
 
         _endpoint = new OpenAICompatibleSuggestionEngine(
             EndpointClient, EndpointCredentials, Settings.EndpointSettings,
@@ -227,7 +237,7 @@ public sealed class AppHost : IAsyncDisposable
             batterySaverOn: () => _batterySaver.IsOn,
             typos: new TypoCorrectionAdvisor(
                 _spelling, new SpellingLanguageResolver(), new WindowsSpellChecker(_spelling)),
-            clipboard: clipboard);
+            clipboard: clipboard) { Diagnostics = diagnostics };
         _batterySaver.Changed += OnBatterySaverChanged;
         Coordinator.InlineCaptureActive = () => EmojiPicker.IsCapturing || _macros.IsCapturing;
         Coordinator.History = TypingHistory;
@@ -346,6 +356,7 @@ public sealed class AppHost : IAsyncDisposable
         // An expired pause is dropped so the tray stops showing it.
         if (Settings.Pause?.IsActive(DateTimeOffset.Now) == false) Settings.Pause = null;
 
+        _inserter.AllowClipboardPaste = Settings.AllowClipboardPaste;
         Coordinator.Settings = Settings.ToSuggestionSettings();
         ApplyFocusTracking();
         _router.UseEndpoint = Settings.Engine == EngineKind.Endpoint;
@@ -646,6 +657,7 @@ public sealed class AppHost : IAsyncDisposable
         Step("macros", _macros.Dispose);
         Step("spelling", _spelling.Dispose);
         await StepAsync("coordinator", () => Coordinator.DisposeAsync().AsTask()).ConfigureAwait(false);
+        await StepAsync("finish paste", _inserter.StopAsync).ConfigureAwait(false);
         Step("screen context", () => _screenContext?.Dispose());
         // Write the field being typed in now. The debounced background save may not have run yet.
         Step("typing history", TypingHistory.Flush);

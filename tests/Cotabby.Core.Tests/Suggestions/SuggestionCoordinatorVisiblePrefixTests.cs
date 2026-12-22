@@ -7,6 +7,166 @@ namespace Cotabby.Core.Tests.Suggestions;
 public sealed class SuggestionCoordinatorVisiblePrefixTests : CoordinatorHarness
 {
     [Theory]
+    [InlineData(60, "Hello world\t")]
+    [InlineData(120, "Hello world again")]
+    public async Task FirstWordMayAdvanceDuringSecondPressWithoutExpandingItsOriginalLimit(int width, string expected)
+    {
+        Overlay.SingleRowWidth = width;
+        Type("Hello");
+        await Shown(" world again");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Focus.InsertGate = gate;
+        using var pause = HoldUiCallbacks();
+        bool advanced = false;
+        try
+        {
+            Assert.True(Hook.Hit(Keys.Tab()));
+            Overlay.DuringPressCheck = () =>
+            {
+                Overlay.DuringPressCheck = null;
+                pause.Dispose();
+                advanced = SpinWait.SpinUntil(() => Focus.EditsInFlight == 1, TimeSpan.FromSeconds(2));
+            };
+            Assert.True(Hook.Hit(Keys.Tab(repeat: true)));
+            Assert.True(advanced);
+        }
+        finally { gate.SetResult(); }
+        await HoldEnded();
+        await KeysHandled();
+        Assert.Equal(expected, Focus.Current!.Text);
+        Assert.Empty(UiFailures);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, true, true)]
+    public async Task HeldPressUsesOnlyTheOriginalVisibleRemainder(bool duringEdit, bool tab, bool clipped, bool popup)
+    {
+        if (popup) Coordinator.Settings = Coordinator.Settings with { DisplayMode = SuggestionDisplayMode.Popup };
+        if (clipped) Overlay.SingleRowWidth = 60;
+        Type("Hello");
+        await Shown(" world again");
+        Hook.HostKeys.Clear();
+        var insert = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (duringEdit) Focus.InsertGate = insert;
+        var pause = duringEdit ? null : HoldUiCallbacks();
+        var second = tab ? Keys.Tab() : Backtick;
+        try
+        {
+            Assert.True(Hook.Hit(Keys.Tab()));
+            Hook.Hit(Keys.Tab() with { IsKeyDown = false });
+            if (duringEdit) await Eventually(() => Focus.EditsInFlight == 1, "first insertion in flight");
+            Overlay.IsObscured = !clipped;
+            Assert.True(Hook.Hit(second));
+            Hook.Hit(second with { IsKeyDown = false });
+            Hook.Hit(Keys.Char('z'));
+            Hook.Hit(Keys.Char('z') with { IsKeyDown = false });
+            Overlay.IsObscured = false;
+        }
+        finally
+        {
+            pause?.Dispose();
+            insert.SetResult();
+        }
+        await HoldEnded();
+        await KeysHandled();
+        bool accepted = clipped && duringEdit;
+        Assert.Equal(accepted ? " world again" : " world", string.Concat(Focus.Insertions));
+        int[] expected = accepted ? ['Z'] : [second.VirtualKey, 'Z'];
+        Assert.Equal(expected, Hook.HostKeys.Where(k => k.IsKeyDown).Select(k => k.VirtualKey));
+        Assert.Equal(expected, Hook.HostKeys.Where(k => !k.IsKeyDown).Select(k => k.VirtualKey));
+        Assert.Empty(UiFailures);
+    }
+
+    [Fact]
+    public async Task KeyDownIsCheckedBeforeTheHoldAndLaterTypingStaysInOrder()
+    {
+        Engine.Completion = request => request.Prefix == "hello" ? " tomorrow" : "";
+        Type("hello");
+        await Shown(" tomorrow");
+        Hook.HostKeys.Clear();
+        Hook.BeforeBeginHold = () => Overlay.IsObscured = false;
+        using (HoldUiCallbacks())
+        {
+            Overlay.IsObscured = true;
+            Assert.True(Hook.Hit(Keys.Tab()));
+            Hook.Hit(Keys.Char('z'));
+        }
+        await HoldEnded();
+        await KeysHandled();
+        Assert.Empty(Focus.Insertions);
+        Assert.Equal([KeyKind.Tab, KeyKind.Character], Hook.HostKeys.Where(k => k.IsKeyDown).Select(k => k.Kind));
+        Assert.Equal("hello\tz", Focus.Current!.Text);
+        Assert.Empty(UiFailures);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public async Task ObstructionAtKeyDownCannotBeForgottenBeforeDispatch(bool tab, bool popup, bool clipped)
+    {
+        Coordinator.Settings = Coordinator.Settings with
+        {
+            DisplayMode = popup ? SuggestionDisplayMode.Popup : SuggestionDisplayMode.Auto,
+        };
+        if (clipped) Overlay.SingleRowWidth = 20;
+        Engine.Completion = _ => "春天公园";
+        Type("今天准备前往");
+        await Shown("春天公园");
+        var key = tab ? Keys.Tab() : Backtick;
+        Hook.HostKeys.Clear();
+        using (HoldUiCallbacks())
+        {
+            Overlay.IsObscured = true;
+            Assert.True(Hook.Hit(key));
+            Overlay.IsObscured = false;
+        }
+        await HoldEnded();
+        await KeysHandled();
+        Assert.Empty(Focus.Insertions);
+        Assert.Equal(key.VirtualKey, Assert.Single(Hook.HostKeys, k => k.IsKeyDown).VirtualKey);
+        Assert.Empty(Overlay.Text);
+        Assert.Empty(UiFailures);
+    }
+
+    [Fact]
+    public async Task ObstructionWithoutAnyFocusOrTextChangeWithdrawsTheOffer()
+    {
+        Engine.Completion = _ => " tomorrow";
+        Type("hello");
+        await Shown(" tomorrow");
+        Overlay.IsObscured = true;
+        await Eventually(() => Overlay.Text == "", "the unchanged caret is now covered");
+        Assert.False(Hook.Hit(Keys.Tab()));
+        Assert.Empty(Focus.Insertions);
+    }
+
+    [Fact]
+    public async Task CoveringTheOfferBeforeDispatchReturnsTheKeyWithoutAccepting()
+    {
+        Engine.Completion = _ => " tomorrow";
+        Type("hello");
+        await Shown(" tomorrow");
+        Hook.HostKeys.Clear();
+        using (HoldUiCallbacks())
+        {
+            Assert.True(Hook.Hit(Keys.Tab()));
+            Overlay.IsObscured = true;
+        }
+        await HoldEnded();
+        await KeysHandled();
+        Assert.Empty(Focus.Insertions);
+        Assert.Equal([KeyKind.Tab], Hook.HostKeys.Where(e => e.IsKeyDown).Select(e => e.Kind));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
