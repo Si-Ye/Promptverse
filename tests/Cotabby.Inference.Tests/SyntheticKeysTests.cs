@@ -13,6 +13,19 @@ public class SyntheticKeysTests
 
     private static readonly ushort[] NoneHeld = [];
 
+    [Fact]
+    public void TriggerSubmitsOneBalancedReplaceSequence()
+    {
+        var keys = SyntheticKeys.ReplaceTrigger([LeftCtrl], 4, "10");
+        Assert.Equal(SyntheticKey.Up(LeftCtrl), keys[0]);
+        Assert.Equal(SyntheticKey.Restore(LeftCtrl), keys[^1]);
+        Assert.Equal(SyntheticKeys.Backspaces([], 4).Concat(SyntheticKeys.Text([], "10")), keys.Skip(1).SkipLast(1));
+        Assert.Equal(SyntheticKeys.Backspaces([], 5).Concat(SyntheticKeys.Paste([])),
+            SyntheticKeys.ReplaceTrigger([], 5, null));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SyntheticKeys.ReplaceTrigger([], SyntheticKeys.MaxTypedChars + 1, "10"));
+    }
+
     private static SyntheticKey Down(ushort vk) => SyntheticKey.Down(vk);
     private static SyntheticKey Up(ushort vk) => SyntheticKey.Up(vk);
     private static SyntheticKey CharDown(char c) => new(0, c, KeyUp: false);

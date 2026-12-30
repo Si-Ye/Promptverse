@@ -11,13 +11,42 @@ public sealed class CaptureOrder<T> where T : class
     private readonly object _deliverGate = new();
     private long _started;
     private long _published;
+    private long _change;
+    private long _previousChange;
     private long _delivered;
     private T? _current;
 
     public T? Current => Volatile.Read(ref _current);
 
-    /// <summary>Called as a capture starts. Its result is published with the number returned.</summary>
-    public long Begin() => Interlocked.Increment(ref _started);
+    /// <summary>Announce a focus event before any provider call. No provider runs under the lock.</summary>
+    public long Begin()
+    {
+        lock (_gate)
+        {
+            _previousChange = _change;
+            Volatile.Write(ref _change, ++_started);
+            return _change;
+        }
+    }
+
+    /// <summary>Ordinary overlapping geometry reads are not themselves focus changes.</summary>
+    public long BeginRefresh()
+    {
+        lock (_gate) return ++_started;
+    }
+
+    public bool ChangePending => Volatile.Read(ref _change) > Volatile.Read(ref _published);
+
+    // A refresh that overtakes a focus notification cannot attest that focus
+    // stayed put. A lone redundant event may still confirm the existing visit.
+    public bool CanContinue(long sequence)
+    {
+        lock (_gate)
+        {
+            return sequence > _published && (_change <= _published
+                || sequence == _change && _previousChange <= _published);
+        }
+    }
 
     /// <summary>
     /// Makes <paramref name="value"/> current unless a capture that started later was published
@@ -28,8 +57,8 @@ public sealed class CaptureOrder<T> where T : class
         lock (_gate)
         {
             if (sequence <= _published) return false;
-            _published = sequence;
             Volatile.Write(ref _current, value);
+            Volatile.Write(ref _published, sequence);
             return true;
         }
     }

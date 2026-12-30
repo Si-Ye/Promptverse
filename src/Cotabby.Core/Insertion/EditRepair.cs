@@ -25,6 +25,26 @@ public readonly record struct EditRepairPlan(int Backspaces, string Text);
 /// </summary>
 public static class EditRepair
 {
+    /// <summary>
+    /// A late provider can publish the end of the query after the commit key.
+    /// Only that exact extension is allowed. Never invent missing characters or
+    /// delete by the previous length when the trigger is no longer present.
+    /// </summary>
+    public static bool ConfirmsTypedRun(FocusedField atCommit, FocusedField live, string run)
+    {
+        if (run.Length == 0 || !FieldSafetyPolicy.SameTarget(atCommit, live)
+            || live.HasSelection || live.IsOffscreen || live.HostIsPredicting || live.Capabilities.Composing
+            || atCommit.HasSelection || atCommit.CaretOffset != atCommit.PrecedingLength
+            || live.CaretOffset != live.PrecedingLength || live.TrailingText != atCommit.TrailingText)
+            return false;
+
+        string before = atCommit.PrecedingText;
+        string now = live.PrecedingText;
+        if (!now.EndsWith(run, StringComparison.Ordinal)) return false;
+        if (before.EndsWith(run, StringComparison.Ordinal)) return now == before;
+        return now.Length - before.Length <= run.Length && now.StartsWith(before, StringComparison.Ordinal);
+    }
+
     /// <param name="before">The text before the caret just before the edit.</param>
     /// <param name="deleteCount">UTF-16 units the edit deleted before the caret.</param>
     /// <param name="text">The text the edit typed.</param>

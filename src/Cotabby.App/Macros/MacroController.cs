@@ -30,7 +30,7 @@ public sealed class MacroController : InlineCaptureController
     // Bumped whenever the query or capture changes, so a late evaluation is dropped.
     private int _evaluation;
     private bool _enabled = true;
-    private int _capturePid;
+    private FocusedField? _captureField;
 
     public MacroController(
         IKeyboardHook hook, IFocusTracker focus, ITextInserter inserter, IOverlayPresenter preview,
@@ -80,6 +80,11 @@ public sealed class MacroController : InlineCaptureController
                 return;
             }
 
+            if (_machine.IsActive && !CanContinue(Focus.Current))
+            {
+                End();
+                return;
+            }
             var ev = WithCommitKey(args.Event);
             if (ev is { IsKeyDown: true, Kind: KeyKind.Tab } && _machine.IsActive && _resultQuery != _machine.Query)
             {
@@ -93,8 +98,8 @@ public sealed class MacroController : InlineCaptureController
             switch (outcome)
             {
                 case MacroTriggerStateMachine.Outcome.Opened:
-                    _capturePid = Focus.Current?.ProcessId ?? 0;
-                    if (Focus.Current is not { IsSecure: false } field || !CanCapture(field)) End();
+                    _captureField = Focus.Current;
+                    if (!CanContinue(_captureField)) End();
                     break;
                 case MacroTriggerStateMachine.Outcome.QueryChanged:
                     EvaluateLater(_machine.Query);
@@ -103,9 +108,13 @@ public sealed class MacroController : InlineCaptureController
                     string run = _machine.RunAtCommit;
                     _evaluation++;
                     Preview(null, null);
-                    _ = RunInBackground("Macro commit", () => CommitAsync(result, run));
+                    var source = _captureField;
+                    _captureField = null;
+                    if (source is not null)
+                        _ = QueueReplacement(source, run, result.InsertionText, "Macro", field => Enabled && CanCapture(field));
                     break;
                 case MacroTriggerStateMachine.Outcome.Cancel:
+                    _captureField = null;
                     _evaluation++;
                     Preview(null, null);
                     break;
@@ -157,7 +166,7 @@ public sealed class MacroController : InlineCaptureController
             var field = await ReadSettledFieldAsync();
             lock (_gate)
             {
-                if (ReferenceEquals(_result, result) && field is not null)
+                if (ReferenceEquals(_result, result) && field is not null && CanContinue(field))
                 {
                     _preview.Show(result.PreviewText, field.CaretRect, OverlayStyle.Popup);
                 }
@@ -165,16 +174,16 @@ public sealed class MacroController : InlineCaptureController
         });
     }
 
-    private async Task CommitAsync(MacroResult result, string run)
-    {
-        if (Focus.Refresh() is not { } field) return;
-        // The edit deletes the run as typed, so it is planned against the field showing all of it.
-        await ReplaceTypedAsync(EditRepair.WithTypedRun(field, run), run.Length, result.InsertionText, "Macro");
-    }
+    private bool CanContinue(FocusedField? field) =>
+        _captureField is { } source && field is not null && FieldSafetyPolicy.SameTarget(source, field)
+        && CanCapture(field);
 
     protected override void OnFocusChanged(object? sender, FocusedField? field)
     {
-        if (field?.ProcessId != _capturePid) Cancel();
+        lock (_gate)
+        {
+            if (!CanContinue(field)) End();
+        }
     }
 
     private void Cancel()
@@ -184,6 +193,7 @@ public sealed class MacroController : InlineCaptureController
 
     private void End()
     {
+        _captureField = null;
         _machine.Reset();
         _evaluation++;
         Preview(null, null);

@@ -54,11 +54,14 @@ public sealed class EmojiPickerSession(
 
     /// <summary>Feeds one keyboard event. Returns whether the key must be kept from the focused app.</summary>
     public bool HandleKey(KeyboardEvent keyEvent) =>
-        Enabled ? Apply(_machine.Reduce(keyEvent, _matches.Count)) : StandDown();
+        Enabled && CanContinue() ? Apply(_machine.Reduce(keyEvent, _matches.Count)) : StandDown();
 
     /// <summary>Feeds one reduced input. Returns whether its key must be kept from the focused app.</summary>
     public bool Handle(EmojiTriggerInput input) =>
-        Enabled ? Apply(_machine.Reduce(input, _matches.Count)) : StandDown();
+        Enabled && CanContinue() ? Apply(_machine.Reduce(input, _matches.Count)) : StandDown();
+
+    private bool CanContinue() => !IsCapturing || focus.Current is { } current
+        && IsCaptureField(current) && CanCapture(current);
 
     /// <summary>
     /// Follows the caret while the capture's field keeps focus and cancels when focus moves to
@@ -67,7 +70,7 @@ public sealed class EmojiPickerSession(
     public void HandleFocusChanged(FocusedField? field)
     {
         if (!IsCapturing) return;
-        if (field is null || field.IsSecure || !IsCaptureField(field))
+        if (field is null || !IsCaptureField(field) || !CanCapture(field))
         {
             Cancel();
             return;
@@ -117,7 +120,7 @@ public sealed class EmojiPickerSession(
 
     private void BeginCapture()
     {
-        if (focus.Current is not { IsSecure: false } field || !CanCapture(field))
+        if (focus.Current is not { } field || !FieldSafetyPolicy.Allows(field) || !CanCapture(field))
         {
             _machine.Reset();
             return;
@@ -140,7 +143,12 @@ public sealed class EmojiPickerSession(
     /// </summary>
     public void UpdateCaret(FocusedField field)
     {
-        if (!IsCapturing || field.IsSecure) return;
+        if (!IsCapturing) return;
+        if (!IsCaptureField(field) || !CanCapture(field))
+        {
+            Cancel();
+            return;
+        }
         _captureField = field;
         PresentPanel();
     }
@@ -207,5 +215,6 @@ public sealed class EmojiPickerSession(
 
     // UI Automation offers no stable element identity here, so the process and field bounds stand in.
     private bool IsCaptureField(FocusedField field) =>
-        field.ProcessId == _captureField!.ProcessId && field.FieldRect == _captureField.FieldRect;
+        _captureField is { } original && FieldSafetyPolicy.SameTarget(original, field)
+        && field.FieldRect == original.FieldRect;
 }

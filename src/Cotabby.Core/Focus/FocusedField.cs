@@ -12,6 +12,9 @@ public sealed record FocusedField
     /// <summary>Best-effort host process name without extension (e.g. <c>"chrome"</c>).</summary>
     public required string ProcessName { get; init; }
 
+    /// <summary>Start of the continuous focus visit. A tracker without visit tracking supplies zero.</summary>
+    public long VisitId { get; init; }
+
     /// <summary>Full text content of the field at snapshot time. May be empty.</summary>
     public required string Text { get; init; }
 
@@ -108,6 +111,9 @@ public sealed record FocusedField
 
     /// <summary>Title of the window that holds the field.</summary>
     public string WindowTitle { get; init; } = "";
+
+    /// <summary>Long titles distinguish documents locally, but never expand context shared with a prompt.</summary>
+    public string ContextTitle => WindowTitle.Length <= 255 ? WindowTitle : string.Empty;
 
     /// <summary>Opaque identity of the enclosing web document, if the provider exposes one.</summary>
     public string? BrowserDocumentKey { get; init; }

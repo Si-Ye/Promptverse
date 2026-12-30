@@ -27,10 +27,14 @@ public sealed class SwitchableFocusTracker : IFocusTracker
     }
 
     public FocusedField? Current => _inner.Current;
+    public bool IsChanging => !_started || !_enabled || _inner.IsChanging;
 
     public event EventHandler<FocusedField?>? FocusChanged;
 
     public FocusedField? Refresh(bool readHostText = false) => _inner.Refresh(readHostText);
+
+    public bool ConfirmsSafety(FocusedField expected) =>
+        _enabled && _started && _inner.ConfirmsSafety(expected) && _enabled && _started;
 
     public void Start()
     {

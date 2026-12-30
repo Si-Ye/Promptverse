@@ -70,6 +70,16 @@ public sealed class EmojiPickerSessionTests : IDisposable
 
     private string[] ShownGlyphs => _panel.Matches.Select(match => match.Glyph).ToArray();
 
+    [Fact]
+    public void ANewCredentialPurposeCancelsCaptureWithoutConsumingTab()
+    {
+        Type(":smile");
+        _focus.Field = Field() with { Label = "API", HelpText = "Key" };
+        Assert.False(_sut.HandleKey(Key(KeyKind.Tab)));
+        Assert.Empty(_replacements);
+        Assert.False(_sut.IsCapturing);
+    }
+
     // Commit
 
     [Fact]

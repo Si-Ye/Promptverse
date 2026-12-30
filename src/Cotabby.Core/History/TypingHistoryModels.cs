@@ -87,6 +87,9 @@ public interface ISuggestionHistoryProvider
 /// <summary>Receives focused field snapshots so typing can be recorded.</summary>
 public interface ITypingHistoryObserver
 {
+    /// <summary>Allows the caller to skip an extra provider check when recording is off.</summary>
+    bool RecordingEnabled => true;
+
     /// <summary>
     /// Called with each fresh snapshot, or null when focus left every supported field.
     /// <paramref name="isAllowed"/> is Cotabby's own availability rule for the field.

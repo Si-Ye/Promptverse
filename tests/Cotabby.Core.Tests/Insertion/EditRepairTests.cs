@@ -5,6 +5,25 @@ namespace Cotabby.Core.Tests.Insertion;
 
 public sealed class EditRepairTests
 {
+    [Theory]
+    [InlineData("/5+5")]
+    [InlineData(":smile")]
+    public void RequireTheOriginalRunAtTheOriginalCaret(string run)
+    {
+        var published = Fields.Text("sample " + run) with { VisitId = 12 };
+        var partial = Fields.Text("sample " + run[..2]) with { VisitId = 12 };
+        Assert.True(EditRepair.ConfirmsTypedRun(published, published, run));
+        Assert.True(EditRepair.ConfirmsTypedRun(partial, published, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, partial, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, published with { VisitId = 13 }, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, published with { HasSelection = true }, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, published with { IsSecure = true }, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, published with { CaretOffset = 1 }, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, published with { Text = "edited " + run }, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, published with { Text = published.Text + "changed" }, run));
+        Assert.False(EditRepair.ConfirmsTypedRun(published, published with { WindowTitle = "different" }, run));
+    }
+
     [Fact]
     public void AnEditThatLandedNeedsNothing() =>
         Assert.Null(EditRepair.Plan("The total is /12*3", 5, "36", "The total is 36"));

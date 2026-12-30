@@ -12,7 +12,7 @@ public sealed partial class SuggestionCoordinator
     /// still be generating; empty means it produced nothing.
     /// </summary>
     private sealed record PrefetchedContinuation(
-        string FocusIdentity, string PrecedingText, Task<string> Text, CancellationTokenSource Cancel);
+        string FocusIdentity, long FocusEpoch, string PrecedingText, Task<string> Text, CancellationTokenSource Cancel);
 
     /// <summary>
     /// Starts evaluating the prompt of a field that just gained focus. The engine gives it up as soon
@@ -32,13 +32,15 @@ public sealed partial class SuggestionCoordinator
         // the field's, so the prompt is evaluated again from there. That request warms it instead.
         // A first read that found nothing warms the field without screen text.
         if (settings.ScreenContext && _screen is { } screen && screen.For(field) is null && !screen.HasRead(field)) return;
+        long epoch = _uiFocusEpoch;
         var cts = _prewarm = new CancellationTokenSource();
         _ = Task.Run(async () =>
         {
             try
             {
-                await prewarm(BuildRequest(field, NewRequestId("warm_"), settings), cts.Token)
-                    .ConfigureAwait(false);
+                var request = BuildRequest(field, NewRequestId("warm_"), settings, epoch, cts.Token);
+                if (request is not null && !cts.IsCancellationRequested)
+                    await prewarm(request, cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -95,7 +97,8 @@ public sealed partial class SuggestionCoordinator
     {
         var settings = _settings;
         if (!_engine.IsReady) return;
-        if (Volatile.Read(ref _prefetched) is { } running && running.FocusIdentity == FocusIdentity(offeredIn))
+        if (Volatile.Read(ref _prefetched) is { } running && running.FocusEpoch == _uiFocusEpoch
+            && running.FocusIdentity == FocusIdentity(offeredIn))
         {
             string target = SuggestionSessionReconciler.ComparisonNormalized(running.PrecedingText);
             string wanted = SuggestionSessionReconciler.ComparisonNormalized(preceding);
@@ -112,15 +115,15 @@ public sealed partial class SuggestionCoordinator
         var field = offeredIn with { Text = preceding + offeredIn.TrailingText, CaretOffset = preceding.Length };
         string identity = FocusIdentity(field);
         CancelPrefetch();
+        long epoch = _uiFocusEpoch;
         var cts = _prefetch = new CancellationTokenSource();
         var text = Task.Run(async () =>
         {
             try
             {
-                var request = BuildRequest(field, NewRequestId("pre_"), settings) with
-                {
-                    IsContinuationPrefetch = !settings.UsesEndpoint,
-                };
+                var request = BuildRequest(field, NewRequestId("pre_"), settings, epoch, cts.Token);
+                if (request is null) return "";
+                request = request with { IsContinuationPrefetch = !settings.UsesEndpoint };
                 string generated = await GenerateAsync(request, cts.Token).ConfigureAwait(false);
                 if (generated.Length > 0) _logger.LogDebug("Prefetched the continuation of {ReqId}.", forRequest);
                 return cts.IsCancellationRequested ? "" : generated;
@@ -131,7 +134,7 @@ public sealed partial class SuggestionCoordinator
                 return "";
             }
         });
-        Volatile.Write(ref _prefetched, new PrefetchedContinuation(identity, preceding, text, cts));
+        Volatile.Write(ref _prefetched, new PrefetchedContinuation(identity, epoch, preceding, text, cts));
     }
 
     /// <summary>
@@ -163,7 +166,7 @@ public sealed partial class SuggestionCoordinator
     /// The prefetched continuation when it was generated for this very text, waiting for it if it is
     /// still running. Used once. Null when there is none for this text or it produced nothing.
     /// </summary>
-    private async Task<string?> TakePrefetchedAsync(FocusedField field, CancellationToken ct)
+    private async Task<string?> TakePrefetchedAsync(FocusedField field, long epoch, CancellationToken ct)
     {
         var prefetched = Volatile.Read(ref _prefetched);
         if (prefetched is null) return null;
@@ -172,7 +175,7 @@ public sealed partial class SuggestionCoordinator
         // The space added after accepting, or typed by the user, ends the same word. It is the one
         // difference allowed, and it takes the place of the continuation's own leading space.
         bool joinedBySpace = live == expected + " " && !expected.EndsWith(' ');
-        if (prefetched.FocusIdentity != FocusIdentity(field) || (live != expected && !joinedBySpace))
+        if (prefetched.FocusEpoch != epoch || prefetched.FocusIdentity != FocusIdentity(field) || (live != expected && !joinedBySpace))
         {
             // The field moved past the text it was made for. The engine runs one generation at a
             // time, so a leftover one would hold up the request that replaces it.
@@ -181,7 +184,7 @@ public sealed partial class SuggestionCoordinator
         }
         // It is taken only once used, so a request cancelled while it waits leaves it for the next.
         string text = await prefetched.Text.WaitAsync(ct).ConfigureAwait(false);
-        if (Interlocked.CompareExchange(ref _prefetched, null, prefetched) != prefetched) return null;
+        if (Interlocked.CompareExchange(ref _prefetched, null, prefetched) != prefetched || !StillFocused(epoch)) return null;
         if (joinedBySpace) text = text.StartsWith(' ') ? text[1..] : "";
         return text.Length == 0 ? null : text;
     }

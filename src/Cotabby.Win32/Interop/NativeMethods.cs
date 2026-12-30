@@ -245,17 +245,37 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
-    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW")]
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW", SetLastError = true)]
     public static unsafe partial int GetWindowText(IntPtr hWnd, char* lpString, int nMaxCount);
 
-    /// <summary>The window's title, cut to 255 characters, or "" when it has none.</summary>
-    public static unsafe string WindowTitle(IntPtr hWnd)
+    /// <summary>A bounded, complete identity read. A full buffer cannot prove the end.</summary>
+    public static unsafe bool TryWindowTitle(IntPtr hWnd, out string title)
     {
-        const int MaxTitleChars = 256;
-        char* buffer = stackalloc char[MaxTitleChars];
-        int length = GetWindowText(hWnd, buffer, MaxTitleChars);
-        return length > 0 ? new string(buffer, 0, length) : string.Empty;
+        title = string.Empty;
+        if (hWnd == 0) return false;
+        const int small = 257;
+        char* buffer = stackalloc char[small];
+        int length = GetWindowText(hWnd, buffer, small);
+        if (length == 0) return Marshal.GetLastPInvokeError() == 0;
+        if (length < small - 1)
+        {
+            title = new string(buffer, 0, length);
+            return true;
+        }
+
+        // Leave room for a truncation sentinel and the terminating NUL.
+        const int limit = 4096;
+        fixed (char* full = new char[limit + 2])
+        {
+            length = GetWindowText(hWnd, full, limit + 2);
+            if (length < small - 1 || length > limit
+                || !new ReadOnlySpan<char>(buffer, small - 1).SequenceEqual(new ReadOnlySpan<char>(full, small - 1))) return false;
+            title = new string(full, 0, length);
+            return true;
+        }
     }
+
+    public static string WindowTitle(IntPtr hWnd) => TryWindowTitle(hWnd, out var title) ? title : string.Empty;
 
     // Clipboard
 

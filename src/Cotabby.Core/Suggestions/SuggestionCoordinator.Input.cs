@@ -10,8 +10,8 @@ public sealed partial class SuggestionCoordinator
     private void OnFocusChanged(object? sender, FocusedField? field)
     {
         bool unavailable = field is null || field.ProcessId <= 0 || field.HasSelection || field.HostIsPredicting
-            || field.IsOffscreen || SecureFieldDetector.IsProtected(field);
-        var next = unavailable ? null : TargetOf(field!);
+            || field.IsOffscreen || !FieldSafetyPolicy.Allows(field);
+        var next = unavailable ? null : FocusIdentity(field!);
         long epoch;
         lock (_focusGate)
         {
@@ -36,7 +36,14 @@ public sealed partial class SuggestionCoordinator
             {
                 _ime.Reset();
                 ClearCompositionSnapshot();
+                _clipboard?.Clear();
+                _screen?.Stop();
                 if (!unavailable) PrewarmField(field);
+                else
+                {
+                    CancelPrewarm();
+                    ForgetPendingInput();
+                }
             }
             ObserveIme(field?.ImeLanguageId ?? 0);
             TrackScreen(field);
@@ -145,8 +152,9 @@ public sealed partial class SuggestionCoordinator
             }
         }
 
-        if (SynchronizationContext.Current == _ui) HandleEvent(ev);
-        else _ui.Post(_handleEvent, ev);
+        var notice = new InputNotice(ev, ev.Kind == KeyKind.Character ? _focus.Current : null);
+        if (SynchronizationContext.Current == _ui) HandleEvent(notice);
+        else _ui.Post(_handleEvent, notice);
     }
 
     private bool VisibleWhenPressed(Offer offer)
@@ -206,8 +214,11 @@ public sealed partial class SuggestionCoordinator
         }
     });
 
-    private void HandleEvent(KeyboardEvent ev)
+    private sealed record InputNotice(KeyboardEvent Key, FocusedField? AtPress);
+
+    private void HandleEvent(InputNotice notice)
     {
+        var ev = notice.Key;
         if (ev.Kind == KeyKind.Other)
         {
             // Any key between two accept presses breaks the pair. Modifiers alone do not.
@@ -293,7 +304,7 @@ public sealed partial class SuggestionCoordinator
         {
             // Reading the field again could not change the answer until focus or settings change.
             if (FocusStaysClosed()) _logger.LogDebug("Key asks for no suggestion: the field is closed whatever is typed.");
-            else SchedulePrediction(ev.Kind == KeyKind.Character ? ev.Character : null);
+            else SchedulePrediction(ev.Kind == KeyKind.Character ? ev.Character : null, atPress: notice.AtPress);
         }
         else
         {

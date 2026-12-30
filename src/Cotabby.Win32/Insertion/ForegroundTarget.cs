@@ -13,7 +13,9 @@ public static class ForegroundTarget
     /// <summary>True when the foreground window still holds <paramref name="target"/>.</summary>
     public static bool Holds(FocusedField target)
     {
-        if (target.ProcessId <= 0) return false;
+        if (target.ProcessId <= 0 || target.IsSecure) return false;
+        if (target.Capabilities.NativeSelection &&
+            !new NativeEdit((nint)target.NativeWindowHandle, target.ProcessId).IsCurrent()) return false;
         var foreground = GetForegroundWindow();
         if (foreground == IntPtr.Zero || target.ForegroundWindowHandle != 0
             && target.ForegroundWindowHandle != foreground.ToInt64()) return false;

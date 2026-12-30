@@ -160,7 +160,7 @@ public static class SuggestionRequestFactory
             AppSurfaceClassifier.Classify(
                 field.ProcessName, TerminalAppDetector.IsIntegratedTerminal(field.ClassName)),
             applicationName: field.AppDisplayName.Length > 0 ? field.AppDisplayName : field.ProcessName,
-            windowTitle: field.WindowTitle,
+            windowTitle: field.ContextTitle,
             fieldPlaceholder: field.HelpText);
         return surface is null ? [] : SurfaceContextComposer.PrefaceLines(surface);
     }

@@ -1,9 +1,65 @@
+using System.Reflection;
+using Cotabby.Core.Focus;
 using Cotabby.Win32.Focus;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cotabby.Inference.Tests;
 
 public class CaptureOrderTests
 {
+    [Fact]
+    public void ACoalescedInterruptionRemainsVisibleOnTheReturnedSnapshot()
+    {
+        // Publish synthetic observations directly. This never subscribes to system UIA events.
+        using var tracker = new UiaFocusTracker(NullLogger<UiaFocusTracker>.Instance);
+        var publish = typeof(UiaFocusTracker).GetMethod("Publish", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        bool Accept(long sequence, FocusedField? field) =>
+            (bool)publish.Invoke(tracker, [sequence, field, null])!;
+        var a = new FocusedField
+        {
+            ProcessId = 7, ProcessName = "editor", FieldId = "body", Text = "draft", CaretOffset = 5,
+            FieldRect = new(0, 0, 300, 40), CaretRect = new(55, 2, 1, 20),
+            IsSingleLine = true, IsSecure = false, WindowTitle = "Notes"
+        };
+        Assert.True(Accept(1, a));
+        var first = tracker.Current!;
+        Assert.True(Accept(2, a with { WindowTitle = "*Notes", Text = "drafts", CaretOffset = 6 }));
+        Assert.True(FieldSafetyPolicy.SameTarget(first, tracker.Current!));
+        Assert.True(Accept(4, null));
+        Assert.True(Accept(5, a));
+        Assert.False(Accept(3, first));
+        var returned = tracker.Current!;
+        Assert.False(FieldSafetyPolicy.SameTarget(first, returned));
+        Assert.True(Accept(6, a with { HelpText = "another purpose" }));
+        Assert.NotEqual(returned.VisitId, tracker.Current!.VisitId);
+    }
+
+    [Fact]
+    public void RefreshOvertakingAChangeCannotReuseTheOldVisit()
+    {
+        using var tracker = new UiaFocusTracker(NullLogger<UiaFocusTracker>.Instance);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var order = (CaptureOrder<FocusedField>)typeof(UiaFocusTracker).GetField("_current", flags)!.GetValue(tracker)!;
+        var publish = typeof(UiaFocusTracker).GetMethod("Publish", flags)!;
+        var a = new FocusedField
+        {
+            ProcessId = 9, ProcessName = "host", FieldId = "entry", Text = "hi", CaretOffset = 2,
+            FieldRect = new(0, 0, 300, 40), CaretRect = new(55, 2, 1, 20),
+            IsSingleLine = true, IsSecure = false, WindowTitle = "Notes"
+        };
+        bool Accept(long seq, FocusedField? field) => (bool)publish.Invoke(tracker, [seq, field, null])!;
+        Assert.True(Accept(order.Begin(), a));
+        var original = tracker.Current!;
+        Assert.True(Accept(order.Begin(), a));
+        Assert.Equal(original.VisitId, tracker.Current!.VisitId);
+        long leaving = order.Begin();
+        long back = order.Begin();
+        Assert.True(Accept(back, a));
+        Assert.False(Accept(leaving, null));
+        Assert.NotEqual(original.VisitId, tracker.Current!.VisitId);
+        Assert.False(FieldSafetyPolicy.SameTarget(original, tracker.Current!));
+    }
+
     [Fact]
     public void ACaptureThatStartedEarlier_DoesNotReplaceALaterOne()
     {

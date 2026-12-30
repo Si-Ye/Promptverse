@@ -115,6 +115,8 @@ public sealed class KeyHold : IDisposable
 
     private int _depth;
     private int _generation;
+    private int _overtakenThrough = -1;
+    private long _typedSequence;
     private long _holdEndsAt;
     private long _replayDueBy;
     private bool _disposed;
@@ -160,7 +162,9 @@ public sealed class KeyHold : IDisposable
             _engaged = true;
             // The replays still on their way were typed after the key that began this hold.
             if (_flightCount > 0) _recalling = true;
-            _holdEndsAt = _clock.GetTimestamp() + Ticks(MaxHold);
+            // A second owner shares the original deadline. It cannot buy more time
+            // for an older edit by delaying the user's following keys.
+            if (_depth == 1) _holdEndsAt = _clock.GetTimestamp() + Ticks(MaxHold);
             if (ticket.Swallowed is { } key) TrackRelease(ticket, key);
             ArmTimer();
             return ticket;
@@ -175,6 +179,7 @@ public sealed class KeyHold : IDisposable
     public KeyRoute Arrive(in RawKey key, bool isReplay, out IKeyPressSnapshot? press)
     {
         press = null;
+        if (!isReplay && !key.IsKeyUp) Interlocked.Increment(ref _typedSequence);
         if (!isReplay && !_engaged) return KeyRoute.Deliver;
         // A native visibility check must never hold the queue lock.
         if (!isReplay && !key.IsKeyUp) press = CaptureHeldPress?.Invoke(key.VirtualKey);
@@ -187,6 +192,7 @@ public sealed class KeyHold : IDisposable
             if (_depth > 0 && deadlinePassed)
             {
                 _logger.LogWarning("An edit held typed keys for longer than {MaxHold}. They go to the host now.", MaxHold);
+                if (!isReplay && !key.IsKeyUp) _overtakenThrough = _generation;
                 ForceRelease();
             }
             if (isReplay) route = ArriveReplay(key, out flush, out press);
@@ -334,13 +340,29 @@ public sealed class KeyHold : IDisposable
         }
     }
 
-    private void GiveBack(Ticket ticket)
+    private TimeSpan Remaining(Ticket ticket)
+    {
+        lock (_gate)
+        {
+            long now = _clock.GetTimestamp();
+            if (_disposed || ticket.Released || ticket.Generation != _generation
+                || _depth == 0 || now >= _holdEndsAt) return TimeSpan.Zero;
+            return _clock.GetElapsedTime(now, _holdEndsAt);
+        }
+    }
+
+    private bool GiveBack(Ticket ticket, bool requireHeld = false)
     {
         RawKey down;
         bool withRelease;
         lock (_gate)
         {
-            if (ticket.GivenBack || ticket.Swallowed is not { } key) return;
+            if (ticket.GivenBack || ticket.Swallowed is not { } key || _disposed
+                || ticket.Generation <= _overtakenThrough
+                || (ticket.Released || ticket.Generation != _generation)
+                    && ticket.TypedSequence != Interlocked.Read(ref _typedSequence)) return false;
+            if (requireHeld && (ticket.Released || ticket.Generation != _generation || _depth == 0
+                || _clock.GetTimestamp() >= _holdEndsAt || _end - _start + 2 > MaxCapacity)) return false;
             ticket.GivenBack = true;
             down = key;
             if (ticket.Mark is { } mark)
@@ -375,23 +397,22 @@ public sealed class KeyHold : IDisposable
                 if (withRelease) _items[_start + 1] = new Entry(down with { IsKeyUp = true }, null, PassThrough: true);
                 _end += count;
                 if (_flightCount > 0) _flightStart += count;
-                return;
+                return true;
             }
         }
 
-        // Every key typed after it is held until this hold is released, so it reaches the host first.
+        // A late return is only possible for a legacy hold with no overtaking input.
         Span<RawKey> keys = [down, down with { IsKeyUp = true }];
         try
         {
-            if (_injector.Pass(withRelease ? keys : keys[..1]) == 0)
-            {
-                _logger.LogWarning("The swallowed key could not be given back to the host.");
-            }
+            if (_injector.Pass(withRelease ? keys : keys[..1]) != 0) return true;
+            _logger.LogWarning("The swallowed key could not be given back to the host.");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Giving the swallowed key back to the host failed.");
         }
+        return false;
     }
 
     private void Release(Ticket ticket)
@@ -437,6 +458,7 @@ public sealed class KeyHold : IDisposable
     private void ForceRelease()
     {
         if (_depth == 0) return;
+        if (_end > _start) _overtakenThrough = _generation;
         _generation++;
         _depth = 0;
     }
@@ -544,12 +566,15 @@ public sealed class KeyHold : IDisposable
 
     private sealed class Ticket(KeyHold owner, int generation, RawKey? swallowed) : IKeyHold
     {
+        public long TypedSequence { get; } = Interlocked.Read(ref owner._typedSequence);
         public int Generation { get; } = generation;
         public RawKey? Swallowed { get; } = swallowed;
         public bool Released { get; set; }
         public bool GivenBack { get; set; }
         public ReleaseMark? Mark { get; set; }
 
+        public TimeSpan? Remaining => owner.Remaining(this);
+        public bool TryReturnInOrder() => owner.GiveBack(this, requireHeld: true);
         public void GiveBackKey() => owner.GiveBack(this);
 
         public void Release() => owner.Release(this);

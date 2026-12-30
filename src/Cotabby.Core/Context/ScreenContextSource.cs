@@ -112,8 +112,13 @@ public sealed partial class ScreenContextSource : IDisposable
     /// </summary>
     public static string IdentityOf(FocusedField field)
     {
-        string identity = EditorPrefix(field) + TitleKey(field.WindowTitle);
-        return field.BrowserDocumentKey is { } key ? $"{identity}:doc:{key}" : identity;
+        // Keep the physical prefix separate for same-editor navigation. Delimit provider
+        // strings by length: punctuation inside a label must not collide with another slot.
+        string title = TitleKey(field.WindowTitle);
+        return EditorPrefix(field) + $"{field.VisitId}:{field.ProcessName.Length}:{field.ProcessName}" +
+            $"{field.AutomationId.Length}:{field.AutomationId}{field.ClassName.Length}:{field.ClassName}" +
+            $"{field.Label.Length}:{field.Label}{field.HelpText.Length}:{field.HelpText}" +
+            $"{title.Length}:{title}{field.BrowserDocumentKey?.Length ?? -1}:{field.BrowserDocumentKey}";
     }
 
     // The same physical editor may silently navigate to a new document. Its
@@ -141,7 +146,7 @@ public sealed partial class ScreenContextSource : IDisposable
     /// <summary>Starts capturing for this field unless it already is.</summary>
     public void Track(FocusedField field, bool usesEndpoint)
     {
-        if (field.IsSecure)
+        if (!FieldSafetyPolicy.Allows(field))
         {
             Stop();
             return;
@@ -194,6 +199,7 @@ public sealed partial class ScreenContextSource : IDisposable
     /// <summary>The ready excerpt when it belongs to this field and is still fresh, otherwise null.</summary>
     public string? For(FocusedField field)
     {
+        if (!FieldSafetyPolicy.Allows(field)) return null;
         lock (_gate)
         {
             if (_session is not { Excerpt: { } excerpt } session || session.Identity != IdentityOf(field)) return null;
@@ -224,7 +230,7 @@ public sealed partial class ScreenContextSource : IDisposable
             await Task.Delay(_settle, _clock, ct).ConfigureAwait(false);
             while (!ct.IsCancellationRequested)
             {
-                if (_currentField() is not { } field || IdentityOf(field) != session.Identity || field.IsSecure)
+                if (_currentField() is not { } field || IdentityOf(field) != session.Identity || !FieldSafetyPolicy.Allows(field))
                 {
                     lock (_gate)
                     {

@@ -6,6 +6,9 @@ public interface IFocusTracker : IDisposable
     /// <summary>The most recent snapshot, or null if focus is not on a supported field.</summary>
     FocusedField? Current { get; }
 
+    /// <summary>A focus change is being resolved. This must be a provider-free read.</summary>
+    bool IsChanging => false;
+
     /// <summary>
     /// Raised when focus moves. Null means focus left every supported field, and listeners
     /// should end their active session.
@@ -22,6 +25,10 @@ public interface IFocusTracker : IDisposable
 
     /// <summary>Start watching and raise <see cref="FocusChanged"/> with the field focused now. Idempotent.</summary>
     void Start();
+
+    /// <summary>Recheck the authorization of a pending request off the keyboard thread.</summary>
+    bool ConfirmsSafety(FocusedField expected) =>
+        Current is { } current && FieldSafetyPolicy.SameTarget(expected, current);
 
     /// <summary>Stop watching. Idempotent.</summary>
     void Stop();

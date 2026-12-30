@@ -58,6 +58,20 @@ public static class SyntheticKeys
         return keys;
     }
 
+    /// <summary>Keep removal and replacement together. No asynchronous boundary
+    /// or new modifier state is allowed between the two parts of a trigger edit.</summary>
+    public static List<SyntheticKey> ReplaceTrigger(IEnumerable<ushort> heldModifiers, int count, string? typedText)
+    {
+        if (count is <= 0 or > MaxTypedChars || typedText is not null && (typedText.Length == 0 || !CanType(typedText)))
+            throw new ArgumentOutOfRangeException(nameof(count));
+        var held = heldModifiers.ToList();
+        var keys = Release(held);
+        keys.AddRange(Backspaces([], count));
+        keys.AddRange(typedText is null ? Paste([]) : Text([], typedText));
+        PressAgain(keys, held);
+        return keys;
+    }
+
     public static List<SyntheticKey> Backspaces(IEnumerable<ushort> heldModifiers, int count)
     {
         var held = heldModifiers.ToList();

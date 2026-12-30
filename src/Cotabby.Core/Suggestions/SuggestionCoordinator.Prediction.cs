@@ -20,7 +20,7 @@ public sealed partial class SuggestionCoordinator
 
     /// <param name="requiresTextChange">Wait until the text differs from the baseline, as after a correction.</param>
     private void SchedulePrediction(char? typed, bool requiresTextChange = false, bool chineseImeCommit = false,
-        PendingInput? retry = null, PinyinSelection? pinyin = null)
+        PendingInput? retry = null, PinyinSelection? pinyin = null, FocusedField? atPress = null)
     {
         if (!chineseImeCommit && WaitingForIme) return;
         CancelPrewarm();
@@ -31,7 +31,7 @@ public sealed partial class SuggestionCoordinator
             new PublishWait(_publishBaseline, _expectedDelta, typed, requiresTextChange, _publishAwaitsChange),
             _keySequence, _clock.GetTimestamp(), chineseImeCommit)
         {
-            Epoch = _loadEpoch, FocusEpoch = _uiFocusEpoch, Retry = retry, Continuation = _ownership, Pinyin = pinyin,
+            Epoch = _loadEpoch, FocusEpoch = _uiFocusEpoch, Retry = retry, Continuation = _ownership, Pinyin = pinyin, AtPress = atPress,
         };
         // The debounce runs alongside the wait for the host to show the key, not after it.
         LogFailure(_work.Submit(ct => PredictAsync(work, ct), TimeSpan.Zero), "Request " + work.RequestId);
@@ -44,7 +44,8 @@ public sealed partial class SuggestionCoordinator
         string RequestId, SuggestionSettings Settings, PublishWait Wait, long Sequence, long SubmittedAt, bool ChineseImeCommit)
     {
         public long Epoch { get; init; }
-        public long FocusEpoch { get; init; }
+        public long FocusEpoch { get; set; }
+        public FocusedField? AtPress { get; init; }
         public PendingInput? Retry { get; init; }
         public AcceptKeyOwnership? Continuation { get; init; }
         public PinyinSelection? Pinyin { get; set; }
@@ -62,7 +63,7 @@ public sealed partial class SuggestionCoordinator
 
             var stopwatch = Stopwatch.StartNew();
             string text;
-            if (await TakePrefetchedAsync(field, ct).ConfigureAwait(false) is { } prefetched)
+            if (await TakePrefetchedAsync(field, work.FocusEpoch, ct).ConfigureAwait(false) is { } prefetched)
             {
                 text = prefetched;
                 _logger.LogDebug("Request {ReqId} answered by the prefetched continuation.", requestId);
@@ -72,13 +73,12 @@ public sealed partial class SuggestionCoordinator
                 // An endpoint is billed per request, so it gets no lookahead.
                 if (settings.PredictAheadWhileTyping && !settings.UsesEndpoint) prediction = StartTypingPrediction(field, sequence, ct);
                 if (settings.StreamWhileGenerating)
-                    stream = new PartialStream(requestId, field, settings, sequence, stopwatch, ct)
+                    stream = new PartialStream(requestId, field, settings, sequence, work.FocusEpoch, stopwatch, ct)
                     {
                         BeforeCommit = work.ChineseImeCommit ? work.Wait.Baseline : null,
                     };
                 bool waitingForModel = !_engine.IsModelReady;
                 var observation = Diagnostics.Recording ? new SuggestionRequest.FilterObservation() : null;
-                Diagnostics.Record(InputSignal.Requested);
                 text = await GenerateForAsync(work, field, prediction, stream, ct, observation).ConfigureAwait(false);
                 if (!ct.IsCancellationRequested)
                     Diagnostics.Record(text.Length != 0 ? InputSignal.Response
@@ -200,26 +200,65 @@ public sealed partial class SuggestionCoordinator
             ct.ThrowIfCancellationRequested();
         }
         if (work.Continuation is { } owner && (field is null || !MatchesContinuation(owner, field))) return null;
-        RecordHistory(field);
+        if (!StillFocused(work.FocusEpoch)) return null;
         if (field is null)
         {
+            RecordHistory(null);
             Diagnostics.Record(work.ChineseImeCommit ? InputSignal.CommitMissing : InputSignal.NoFocus);
             _logger.LogDebug("Request {ReqId} skipped: no supported field has focus.", requestId);
             return null;
         }
+        // A single editor can navigate without a focus notification. Its own identity
+        // update retires the old epoch. Finish that update before collecting context,
+        // but never adopt the epoch of an unrelated focus event (even away and back).
+        var incoming = FocusIdentity(field);
+        var prior = _focusIdentity;
+        var adoption = prior.Length > 0 && prior != incoming
+            ? new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously)
+            : null;
+        // An ordinary keystroke may be the first evidence of a silently changed
+        // control. Require both that key's target and a new off-thread provider check.
+        bool moved = adoption is not null && !prior.StartsWith(ScreenContextSource.EditorPrefix(field), StringComparison.Ordinal);
+        if (moved && (work.AtPress is not { } source || !FieldSafetyPolicy.SameTarget(source, field)
+            || work.Continuation is not null || !IsAvailableIn(field) || !_focus.ConfirmsSafety(field)))
+            return null;
         Post(() =>
         {
-            if (_keySequence == sequence)
+            long confirmed = -1;
+            try
             {
-                SetPublishBaseline(field);
-                if (work.ChineseImeCommit && !ct.IsCancellationRequested) _unconfirmedAt = -1;
+                if (adoption is not null)
+                {
+                    if (ct.IsCancellationRequested || _keySequence != sequence || !StillFocused(work.FocusEpoch)) return;
+                    if (_focus.Current is not { } now || !FieldSafetyPolicy.SameContext(field, now)) return;
+                    AdoptIdentity(field, readAt);
+                    if (_focusIdentity != incoming || !StillFocused(_uiFocusEpoch)) return;
+                    confirmed = _uiFocusEpoch;
+                }
+                if (_keySequence == sequence)
+                {
+                    SetPublishBaseline(field);
+                    if (work.ChineseImeCommit && !ct.IsCancellationRequested) _unconfirmedAt = -1;
+                }
+                ObserveIme(field.ImeLanguageId);
+                _closedField = ReferenceEquals(settings, _settings) && IsClosedWhateverIsTyped(field, settings)
+                    ? new ClosedField(FocusIdentity(field), readAt)
+                    : null;
             }
-            ObserveIme(field.ImeLanguageId);
-            AdoptIdentity(field, readAt);
-            _closedField = ReferenceEquals(settings, _settings) && IsClosedWhateverIsTyped(field, settings)
-                ? new ClosedField(FocusIdentity(field), readAt)
-                : null;
+            finally { adoption?.TrySetResult(confirmed); }
         });
+        if (adoption is not null)
+        {
+            long confirmed = await adoption.Task.WaitAsync(ct).ConfigureAwait(false);
+            if (confirmed < 0 || !StillFocused(confirmed)) return null;
+            work.FocusEpoch = confirmed;
+        }
+        if (HistoryRecorder is { RecordingEnabled: true })
+        {
+            bool current = _focus.ConfirmsSafety(field) && StillFocused(work.FocusEpoch) && !ct.IsCancellationRequested;
+            RecordHistory(current ? field : null);
+            if (!current) return null;
+        }
         if (field.Capabilities.Composing || field.ImeLanguageId != 0 && _ime.IsComposing)
         {
             Diagnostics.Record(InputSignal.Composing);
@@ -231,8 +270,7 @@ public sealed partial class SuggestionCoordinator
         if (SuggestionAvailability.DisabledReason(settings, field) is { } reason)
         {
             if (Diagnostics.Recording && field.ProcessId != Environment.ProcessId)
-                Diagnostics.Record(SecureFieldDetector.IsProtected(field)
-                    || CredentialFieldDetector.IsCredentialField(field) ? InputSignal.Protected
+                Diagnostics.Record(!FieldSafetyPolicy.Allows(field) ? InputSignal.Protected
                     : field.HasSelection ? InputSignal.Selection : field.IsOffscreen ? InputSignal.Offscreen : InputSignal.Excluded);
             _logger.LogDebug("Request {ReqId} skipped: {Reason}", requestId, reason);
             return null;
@@ -261,7 +299,7 @@ public sealed partial class SuggestionCoordinator
             _logger.LogDebug("Request {ReqId} skipped: the caret is inside a word or token.", requestId);
             return null;
         }
-        if (await TryRestoreAnchorAsync(requestId, settings, field, sequence, ct).ConfigureAwait(false))
+        if (await TryRestoreAnchorAsync(requestId, settings, field, sequence, work.FocusEpoch, ct).ConfigureAwait(false))
         {
             _logger.LogDebug("Request {ReqId} answered by a remembered suggestion.", requestId);
             return null;
@@ -321,7 +359,8 @@ public sealed partial class SuggestionCoordinator
             }
             if (streaming is not null) QueuePartial(streaming, partial);
         };
-        var request = BuildRequest(field, requestId, settings);
+        var request = BuildRequest(field, requestId, settings, work.FocusEpoch, ct);
+        if (request is null) return Task.FromResult("");
         if (observation is not null) request = request with { Observation = observation };
         // Bound editing waits for the accepted text to publish before requesting a
         // continuation. It still runs ahead of the user's next input. Preserve
@@ -332,7 +371,7 @@ public sealed partial class SuggestionCoordinator
             "Request {ReqId} context: screen={Screen} clipboard={Clipboard} history={History} surface={Surface}",
             requestId, request.ScreenContext.Length, request.ClipboardContext.Length,
             request.HistoryExamples.Count, request.SurfaceLines.Count);
-        return GenerateAsync(request, ct, onPartial, keepLocalPartialOnTimeout: !settings.UsesEndpoint);
+        return GenerateAsync(request, ct, onPartial, keepLocalPartialOnTimeout: !settings.UsesEndpoint, mainRequest: true);
     }
 
     /// <summary>
@@ -395,9 +434,11 @@ public sealed partial class SuggestionCoordinator
             return false;
         }
 
+        if (!StillFocused(work.FocusEpoch)) return false;
         Post(() =>
         {
-            Present(requestId, visible, live, latencyMs, shownAt, ct, prefetch: work.Retry is null);
+            if (!InUiVisit(work.FocusEpoch)) return;
+            Present(requestId, visible, live, latencyMs, shownAt, work.FocusEpoch, ct, prefetch: work.Retry is null);
             // A key kept after the field was read changed the text this answer was checked against.
             if (_keySequence != shownAt && _session is null && !ct.IsCancellationRequested) SchedulePrediction(typed: null);
         });
@@ -414,18 +455,16 @@ public sealed partial class SuggestionCoordinator
     {
         string identity = FocusIdentity(field);
         if (_focusIdentity.Length == 0 || identity == _focusIdentity) return;
-        // Only the same field in the same app. Another field changes through a focus event.
-        if (!_focusIdentity.StartsWith(ScreenContextSource.EditorPrefix(field), StringComparison.Ordinal)) return;
         // A request that read the field before the current identity was taken may carry the
         // title from before it, and must not switch back to it.
         if (readAt < _identityReadAt) return;
         lock (_focusGate)
         {
             if (!StillFocused(_uiFocusEpoch)) return;
-            _eventTarget = TargetOf(field);
+            _eventTarget = identity;
             _uiFocusEpoch = Interlocked.Increment(ref _focusEpoch);
         }
-        _logger.LogInformation("The focused field's title or placeholder changed.");
+        _logger.LogInformation("The focused editor or its document changed.");
         _focusIdentity = identity;
         _identityReadAt = readAt;
         if (_session is not null)
@@ -434,6 +473,8 @@ public sealed partial class SuggestionCoordinator
             ClearSession();
         }
         CancelPrefetch();
+        _clipboard?.Clear();
+        _screen?.Stop();
         _anchors.Clear();
     }
 
@@ -443,7 +484,7 @@ public sealed partial class SuggestionCoordinator
     /// False leaves the request to generate as usual.
     /// </summary>
     private async Task<bool> TryRestoreAnchorAsync(
-        string requestId, SuggestionSettings settings, FocusedField field, long sequence, CancellationToken ct)
+        string requestId, SuggestionSettings settings, FocusedField field, long sequence, long focusEpoch, CancellationToken ct)
     {
         string identity = FocusIdentity(field);
         if (_anchors.Remainder(identity, field.PrecedingText) is not { Length: > 0 } remainder) return false;
@@ -467,7 +508,7 @@ public sealed partial class SuggestionCoordinator
         {
             return false;
         }
-        Post(() => Present(requestId, completion, live, latencyMs: 0, sequence, ct));
+        Post(() => Present(requestId, completion, live, latencyMs: 0, sequence, focusEpoch, ct));
         return true;
     }
 
@@ -497,11 +538,40 @@ public sealed partial class SuggestionCoordinator
 
     private static string NewRequestId(string prefix) => prefix + Guid.NewGuid().ToString("N")[..8];
 
-    private SuggestionRequest BuildRequest(FocusedField field, string requestId, SuggestionSettings settings) =>
-        SuggestionRequestFactory.Build(
-            field, requestId, settings, settings.ClipboardContext ? _clipboard?.For(field) : null,
-            History?.HistoryExamples(field, settings.UsesEndpoint),
-            settings.ScreenContext ? _screen?.For(field) : null) with { LocalOnly = !settings.UsesEndpoint };
+    // Only the generating thread may call this. Confirm before collecting context;
+    // verify the visit again after readers, which can block or re-enter the host.
+    private SuggestionRequest? BuildRequest(FocusedField field, string requestId, SuggestionSettings settings,
+        long epoch, CancellationToken ct)
+    {
+        bool ValidVisit() => !ct.IsCancellationRequested && ReferenceEquals(_settings, settings)
+            && StillFocused(epoch) && _focus.Current is { } live && IsAvailableIn(live)
+            && (ReferenceEquals(field, live) || FieldSafetyPolicy.SameTarget(field, live))
+            && StillFocused(epoch);
+
+        bool Recheck() => ValidVisit() && _focus.ConfirmsSafety(field) && ValidVisit();
+
+        if (!IsAvailableIn(field) || !Recheck()) return null;
+        string? clipboard = null;
+        IReadOnlyList<string>? history = null;
+        if (settings.ClipboardContext && _clipboard is not null)
+        {
+            clipboard = _clipboard.For(field);
+            if (!ValidVisit()) return null;
+        }
+        if (!settings.UsesEndpoint && History is { } provider)
+        {
+            history = provider.HistoryExamples(field, false);
+            if (!ValidVisit()) return null;
+        }
+        var screen = settings.ScreenContext ? _screen?.For(field) : null;
+        if (!ValidVisit()) return null;
+        return SuggestionRequestFactory.Build(field, requestId, settings, clipboard, history, screen) with
+        {
+            LocalOnly = !settings.UsesEndpoint,
+            // The transport rechecks target metadata after prompt construction and credential lookup.
+            BeforeSend = settings.UsesEndpoint ? Recheck : null,
+        };
+    }
 
     /// <summary>Paces the next request by how long the engine just took.</summary>
     private void UpdateDebounce(SuggestionSettings settings, int? lastLatencyMs) =>
@@ -539,7 +609,7 @@ public sealed partial class SuggestionCoordinator
             case TypoGateAction.OfferCorrection:
                 var correction = new TypoCorrection(decision.Word!, decision.CorrectedWord!);
                 Post(() => Present(
-                    requestId, new FinalCompletion(decision.CorrectedWord!), field, latencyMs: 0, sequence, ct, correction));
+                    requestId, new FinalCompletion(decision.CorrectedWord!), field, latencyMs: 0, sequence, focusEpoch, ct, correction));
                 return true;
 
             default:
@@ -669,7 +739,7 @@ public sealed partial class SuggestionCoordinator
     }
 
     private async Task<string> GenerateAsync(
-        SuggestionRequest request, CancellationToken ct, Action<string>? onPartial = null, bool keepLocalPartialOnTimeout = false)
+        SuggestionRequest request, CancellationToken ct, Action<string>? onPartial = null, bool keepLocalPartialOnTimeout = false, bool mainRequest = false)
     {
         using var watchdog = new CancellationTokenSource(GenerationWatchdog, _clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, watchdog.Token);
@@ -688,6 +758,9 @@ public sealed partial class SuggestionCoordinator
         string generated;
         try
         {
+            if (linked.IsCancellationRequested) return "";
+            if (!request.LocalOnly && !request.CanSendToEndpoint()) return "";
+            if (mainRequest) Diagnostics.Record(InputSignal.Requested);
             generated = await _engine.GenerateAsync(request, linked.Token, receivePartial).ConfigureAwait(false);
         }
         catch (OperationCanceledException)

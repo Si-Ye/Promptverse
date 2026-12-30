@@ -144,7 +144,6 @@ public sealed partial class SuggestionCoordinator
 
     private bool UsableTarget(FocusedField offered, FocusedField live, TypoCorrection? correction) =>
         !_disposed && offered.ProcessId > 0 && TypingPrediction.IsSameCaretPlace(offered, live) && IsAvailableIn(live)
-        && offered.AutomationId == live.AutomationId && offered.Label == live.Label && offered.ClassName == live.ClassName
         && (offered.HasBoundDocument ? offered.MatchesBoundDocument(live) : !live.HasBoundDocument)
         && StyleFor(live, correction) is not null;
 

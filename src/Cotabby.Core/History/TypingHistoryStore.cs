@@ -1,3 +1,4 @@
+using Cotabby.Core.Context;
 using Cotabby.Core.Focus;
 using Cotabby.Core.Suggestions;
 using Microsoft.Extensions.Logging;
@@ -166,6 +167,7 @@ public sealed class TypingHistoryStore : ISuggestionHistoryProvider, ITypingHist
     public event Action? Changed;
 
     public TypingHistoryPreferences Preferences { get { lock (_lock) return _preferences; } }
+    bool ITypingHistoryObserver.RecordingEnabled => Preferences.IsRecording;
     public int RecordCount { get { lock (_lock) return _records.Count; } }
     public TypingHistoryStatus Status { get { lock (_lock) return _status; } }
     public string? UnavailableMessage { get { lock (_lock) return _unavailableMessage; } }
@@ -460,7 +462,7 @@ public sealed class TypingHistoryStore : ISuggestionHistoryProvider, ITypingHist
     {
         int countBefore = _records.Count;
         if (_status != TypingHistoryStatus.Ready || !_preferences.IsRecording
-            || field is null || field.IsSecure || field.Capabilities.Composing || IsTerminal(field)
+            || field is null || !FieldSafetyPolicy.Allows(field) || field.Capabilities.Composing || IsTerminal(field)
             || _preferences.ExcludedApps.Contains(field.ProcessName, StringComparer.OrdinalIgnoreCase))
         {
             FinishActiveRecording();
@@ -769,13 +771,15 @@ public sealed class TypingHistoryStore : ISuggestionHistoryProvider, ITypingHist
 
     public IReadOnlyList<string> HistoryExamples(FocusedField field, bool usesEndpoint)
     {
+        if (usesEndpoint || !FieldSafetyPolicy.Allows(field)) return [];
         TypingHistoryIndex? index;
         string precedingText = field.PrecedingText;
         string stableText = TypingHistoryQuery.StableText(precedingText);
         // The window title, such as an email subject, is the most stable topical signal a field has,
         // so it joins the query even before the first full block of words is typed.
-        string queryText = $"{stableText} {field.WindowTitle}";
-        string cacheKey = $"{FieldKey(field)}|{queryText}";
+        string queryText = $"{stableText} {field.ContextTitle}";
+        // Recording can span several visits to one document. Prompt material cannot.
+        string cacheKey = $"{ScreenContextSource.IdentityOf(field)}|{queryText}";
         IReadOnlyList<TypingHistoryIndex.Candidate>? candidates = null;
         lock (_lock)
         {

@@ -24,6 +24,9 @@ public static class KeySender
 
     public static bool SendPaste() => Send(SyntheticKeys.Paste(HeldModifiers()));
 
+    internal static bool ReplaceTrigger(int backspaces, string? typedText) =>
+        Send(SyntheticKeys.ReplaceTrigger(HeldModifiers(), backspaces, typedText));
+
     /// <inheritdoc cref="SyntheticKeys.MenuMask"/>
     public static bool SendMenuMask() => Send(SyntheticKeys.MenuMask());
 

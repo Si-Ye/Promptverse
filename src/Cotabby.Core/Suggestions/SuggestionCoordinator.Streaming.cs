@@ -13,13 +13,14 @@ public sealed partial class SuggestionCoordinator
     /// the newest waits and at most one drain is queued on the UI context at a time.
     /// </summary>
     private sealed class PartialStream(
-        string requestId, FocusedField field, SuggestionSettings settings, long sequence, Stopwatch elapsed,
+        string requestId, FocusedField field, SuggestionSettings settings, long sequence, long focusEpoch, Stopwatch elapsed,
         CancellationToken ct)
     {
         public string RequestId { get; } = requestId;
         public FocusedField Field { get; } = field;
         public SuggestionSettings Settings { get; } = settings;
         public long Sequence { get; } = sequence;
+        public long FocusEpoch { get; } = focusEpoch;
         public Stopwatch Elapsed { get; } = elapsed;
         public CancellationToken Ct { get; } = ct;
         public FocusedField? BeforeCommit { get; init; }
@@ -172,6 +173,7 @@ public sealed partial class SuggestionCoordinator
     {
         // A slow UIA read can span several tokens. A checked prefix is still useful
         // when each newer token only adds to it, never when it was revised away.
+        if (!InUiVisit(stream.FocusEpoch)) return;
         if (revision != stream.Revision && !stream.Latest.StartsWith(partial, StringComparison.Ordinal)
             || stream.Revoked || stream.Finished
             || stream.Ct.IsCancellationRequested || _keySequence != stream.Sequence) return;
@@ -180,7 +182,7 @@ public sealed partial class SuggestionCoordinator
         // A newer partial may have been shown while this one was checked.
         if (!StreamedGhostTextPolicy.IsRenderableExtension(completion.Predicted, growing ? stream.Rendered : null)) return;
         var style = live is null ? null : StyleFor(live, correction: null);
-        if (live is null || !TypingPrediction.IsSameCaretPlace(stream.Field, live)
+        if (live is null || !MayShow(live) || !TypingPrediction.IsSameCaretPlace(stream.Field, live)
             || SuggestionSessionReconciler.ComparisonNormalized(live.PrecedingText)
                 != SuggestionSessionReconciler.ComparisonNormalized(stream.Field.PrecedingText)
             || stream.BeforeCommit is { } before && ImeCaretStatus(before, live) != CommitCaret.Ready
@@ -204,7 +206,7 @@ public sealed partial class SuggestionCoordinator
 
         if (!growing)
         {
-            Present(stream.RequestId, completion, field, (int)stream.Elapsed.ElapsedMilliseconds, stream.Sequence, stream.Ct,
+            Present(stream.RequestId, completion, field, (int)stream.Elapsed.ElapsedMilliseconds, stream.Sequence, stream.FocusEpoch, stream.Ct,
                 streamed: stream);
             return;
         }
@@ -215,7 +217,7 @@ public sealed partial class SuggestionCoordinator
             CancelSession("the streamed suggestion has no visible layout");
             return;
         }
-        if (!TryPublishPreview(stream, completion.Predicted))
+        if (!InUiVisit(stream.FocusEpoch) || !MayShow(field) || !TryPublishPreview(stream, completion.Predicted))
         {
             EndStream(stream.RequestId, "the stream changed during layout");
             return;
@@ -256,7 +258,7 @@ public sealed partial class SuggestionCoordinator
     /// </summary>
     private void ReplaceStream(FinalCompletion completion, FocusedField field, bool prefetch)
     {
-        if (_session is not { } current) return;
+        if (_session is not { } current || _streaming is not { } stream) return;
         if (!completion.Predicted.StartsWith(current.PredictedText.TrimEnd(), StringComparison.Ordinal)
             || !completion.Visible.StartsWith(current.VisibleText.TrimEnd(), StringComparison.Ordinal)
             || IsDismissed(field, completion.Visible))
@@ -267,7 +269,8 @@ public sealed partial class SuggestionCoordinator
         _streaming = null;
         var final = Grown(current, completion);
         var style = StyleFor(field, correction: null);
-        if (style is null || !_overlay.Show(final.VisibleText, field.CaretRect, style.Value, field))
+        if (style is null || !_overlay.Show(final.VisibleText, field.CaretRect, style.Value, field)
+            || !InUiVisit(stream.FocusEpoch) || !MayShow(field))
         {
             CancelSession("the finished suggestion has no visible layout");
             return;

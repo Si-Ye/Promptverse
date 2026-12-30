@@ -124,6 +124,12 @@ public sealed class UiaEditableFieldTests
     private sealed class HintEditor : FrameworkElement
     {
         public LineCase? Line { get; init; }
+        public int ContentCalls;
+        public T Observe<T>(T result)
+        {
+            Interlocked.Increment(ref ContentCalls);
+            return result;
+        }
         protected override AutomationPeer OnCreateAutomationPeer() => new HintPeer(this);
     }
 
@@ -136,13 +142,14 @@ public sealed class UiaEditableFieldTests
         public override object? GetPattern(PatternInterface pattern) =>
             pattern is PatternInterface.Text or PatternInterface.Value ? this : base.GetPattern(pattern);
 
-        public string Value => owner.Line?.Value ?? "";
+        public string Value => owner.Observe(owner.Line?.Value ?? "");
         public bool IsReadOnly => owner.Line?.ReadOnly == true;
         public void SetValue(string value) => throw new NotSupportedException();
         public SupportedTextSelection SupportedTextSelection => SupportedTextSelection.Single;
-        public ITextRangeProvider DocumentRange => owner.Line is { } line
-            ? new HintRange(line.Document ?? line.Head + line.Tail, head: line.Head) : new HintRange(GetName());
-        public ITextRangeProvider[] GetSelection() => [new HintRange(owner.Line?.Selection ?? "")];
+        public ITextRangeProvider DocumentRange => owner.Observe(owner.Line is { } line
+            ? new HintRange(line.Document ?? line.Head + line.Tail, head: line.Head) : new HintRange(GetName()));
+        public ITextRangeProvider[] GetSelection() =>
+            owner.Observe<ITextRangeProvider[]>([new HintRange(owner.Line?.Selection ?? "")]);
         public ITextRangeProvider[] GetVisibleRanges() => [DocumentRange];
         public ITextRangeProvider RangeFromChild(IRawElementProviderSimple child) => throw new NotSupportedException();
         public ITextRangeProvider RangeFromPoint(Point screenLocation) => throw new NotSupportedException();
@@ -308,6 +315,9 @@ public sealed class UiaEditableFieldTests
                     AutomationProperties.SetName(hint, name);
                     panel.Children.Add(hint);
                 }
+                var guarded = new HintEditor { Height = 8 };
+                AutomationProperties.SetAutomationId(guarded, "GuardedFixture");
+                panel.Children.Add(guarded);
                 var document = new TestDocument();
                 AutomationProperties.SetName(document, "Draft Alpha");
                 var box = new TextBox();
@@ -361,6 +371,39 @@ public sealed class UiaEditableFieldTests
                                 Assert.Equal(element.Current.IsOffscreen, cached.Cached.IsOffscreen);
                                 Assert.Equal(expected, (bool)decide.Invoke(null, [cached, cached.Cached, true])!);
                             }
+                            stage = "checking protection before any range or value read";
+                            foreach (var (name, help) in new[]
+                            {
+                                ("API", "Key"), ("", "请输入发到手机上的六位代码完成身份核验"),
+                                ("Enter the 6-digit code to verify this device", ""), ("Sign in", "Email")
+                            })
+                            {
+                                dispatcher.Invoke(() =>
+                                {
+                                    AutomationProperties.SetName(guarded, name);
+                                    AutomationProperties.SetHelpText(guarded, help);
+                                });
+                                var editor = root.FindFirst(TreeScope.Descendants,
+                                    new PropertyCondition(AutomationElement.AutomationIdProperty, "GuardedFixture"));
+                                Assert.NotNull(editor);
+                                int before = Volatile.Read(ref guarded.ContentCalls);
+                                Assert.False((bool)decide.Invoke(null, [editor, editor.Current, false])!);
+                                var update = editor.GetUpdatedCache((CacheRequest)makeCache.Invoke(null, null)!);
+                                Assert.False((bool)decide.Invoke(null, [update, update.Cached, true])!);
+                                Assert.Equal(before, Volatile.Read(ref guarded.ContentCalls));
+                            }
+                            // The counter must actually observe a provider read on a writable control.
+                            dispatcher.Invoke(() =>
+                            {
+                                AutomationProperties.SetName(guarded, "Draft");
+                                AutomationProperties.SetHelpText(guarded, "");
+                            });
+                            var plain = root.FindFirst(TreeScope.Descendants,
+                                new PropertyCondition(AutomationElement.AutomationIdProperty, "GuardedFixture"));
+                            Assert.NotNull(plain);
+                            int start = Volatile.Read(ref guarded.ContentCalls);
+                            Assert.True((bool)decide.Invoke(null, [plain, plain.Current, false])!);
+                            Assert.True(Volatile.Read(ref guarded.ContentCalls) > start);
                             var confirm = typeof(UiaFocusTracker).GetMethod("ConfirmsValue",
                                 BindingFlags.Static | BindingFlags.NonPublic)!;
                             foreach (bool empty in new[] { true, false })

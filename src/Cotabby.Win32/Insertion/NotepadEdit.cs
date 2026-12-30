@@ -120,7 +120,8 @@ internal sealed class NotepadEditor(FocusedField field, Func<bool>? sameVisit = 
         char* name = stackalloc char[64];
         int length = GetClassName(_editor, name, 64);
         return new ReadOnlySpan<char>(name, length).SequenceEqual("RichEditD2DPT")
-            && ScreenContextSource.TitleKey(WindowTitle(_root)) == ScreenContextSource.TitleKey(field.WindowTitle)
+            && TryWindowTitle(_root, out var title)
+            && ScreenContextSource.TitleKey(title) == ScreenContextSource.TitleKey(field.WindowTitle)
             && ImeState.FocusedWindow(thread) == _editor && GetForegroundWindow() == _root;
     }
 

@@ -113,7 +113,8 @@ public sealed class WindowsScreenTextReader : IScreenTextReader
                 (caret.Y - source.Top) / source.Height,
                 fieldRect.Width / source.Width,
                 Math.Max(caret.Height, 1) / source.Height);
-        return new CapturedImage(pixels, width, height, focus, WindowTitle(hwnd));
+        string title = WindowTitle(hwnd);
+        return new CapturedImage(pixels, width, height, focus, title.Length <= 255 ? title : string.Empty);
     }
 
     private static RECT? WindowBounds(IntPtr hwnd)

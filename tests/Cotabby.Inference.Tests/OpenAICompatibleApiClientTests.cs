@@ -16,6 +16,17 @@ public class OpenAICompatibleApiClientTests : IDisposable
 
     public void Dispose() => _client.Dispose();
 
+    [Fact]
+    public async Task RevokedPermissionNeverReachesHttpOrBecomesATimeout()
+    {
+        int checks = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _client.GenerateAsync(
+            Configuration(), null, "Neutral", new(12, 0.2, 0.8),
+            beforeSend: () => { checks++; return false; }));
+        Assert.Equal(1, checks);
+        Assert.Empty(_server.Requests);
+    }
+
     private static OpenAICompatibleEndpointConfiguration Configuration(
         string baseUrl = OpenAICompatibleEndpointConfiguration.DefaultBaseUrl,
         Mode mode = Mode.ChatCompletions,

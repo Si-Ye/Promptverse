@@ -35,6 +35,12 @@ public sealed record SuggestionRequest
     /// <summary>A request tied to a local input must never follow an engine switch to a server.</summary>
     public bool LocalOnly { get; init; }
 
+    // In-process only. This callback must never be rendered or serialized into a prompt.
+    internal Func<bool>? BeforeSend { get; init; }
+
+    public bool CanSendToEndpoint() =>
+        !LocalOnly && HistoryExamples.Count == 0 && (BeforeSend?.Invoke() ?? true);
+
     /// <summary>Local continuation ahead of the next input, including one deferred until the edit is confirmed.
     /// A checkpoint reuse hint only. The request still follows the normal input and delivery checks.</summary>
     public bool IsContinuationPrefetch { get; init; }

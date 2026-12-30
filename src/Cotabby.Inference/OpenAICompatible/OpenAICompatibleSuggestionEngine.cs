@@ -73,7 +73,8 @@ public sealed class OpenAICompatibleSuggestionEngine : ISuggestionEngine
                 prompt,
                 new OpenAICompatibleGenerationOptions(request.MaxTokens, Temperature, TopP),
                 ct,
-                partialHandler).ConfigureAwait(false);
+                partialHandler,
+                request.CanSendToEndpoint).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

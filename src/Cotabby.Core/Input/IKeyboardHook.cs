@@ -43,6 +43,16 @@ public interface IKeyboardHook : IDisposable
 /// <summary>One hold on typed keys, from <see cref="IKeyboardHook.BeginHold"/>. Safe to use from any thread.</summary>
 public interface IKeyHold
 {
+    /// <summary>Time left on the shared input queue, or null for a hook without a deadline.</summary>
+    TimeSpan? Remaining => null;
+
+    /// <summary>Only give back while the original queue can preserve order.</summary>
+    bool TryReturnInOrder()
+    {
+        GiveBackKey();
+        return true;
+    }
+
     /// <summary>
     /// Sends the key this hold swallowed to the host after all, ahead of the keys held behind it,
     /// as when an accept turns out to have nothing to insert. Call it before <see cref="Release"/>.

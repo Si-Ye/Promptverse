@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Cotabby.Core.Focus;
 
 /// <summary>
@@ -31,6 +29,7 @@ public static class SecureFieldDetector
         "confirmation code", "sign in code", "recovery key", "security token", "access code",
         "card number", "credit card", "authentication code", "one-time password",
         "api key", "api secret", "private key", "access token", "secret key", "recovery code",
+        "client secret", "recovery phrase", "seed phrase", "bank account number", "card expiry", "card expiration",
         // The same words in the languages Windows is most used in. A label or placeholder is in the
         // app's language, so an English-only list missed most localized sign-in forms.
         // Short acronyms need word boundaries and are handled separately below.
@@ -64,7 +63,7 @@ public static class SecureFieldDetector
         // Chinese, simplified and traditional. Followed by "study" it is cryptography, and by
         // "child" a codon.
         new("密码", NotBefore: "学學子"), new("密碼", NotBefore: "学學子"), "验证码", "驗證碼",
-        "校验码", "校驗碼", "动态口令", "令牌密钥", "访问令牌", "恢复码", "私钥", "API 密钥", "API密钥",
+        "校验码", "校驗碼", "动态口令", "令牌密钥", "访问令牌", "恢复码", "私钥", "私鑰", "API 密钥", "API密钥", "接口密钥", "登录口令", "登入密碼", "助记词", "助記詞", "支付口令", "银行卡号", "銀行卡號",
         "动态码", "動態碼", "动态令牌", "动态密码", "動態口令", "短信码", "簡訊碼", "验证器", "驗證器",
         "安全码", "安全碼", "认证码", "認證碼", "一次性口令", "登录码", "登入碼", "备用码", "備用碼",
         "授权码", "授權碼", "确认码", "確認碼", "復原碼", "一次性代码", "双重认证", "两步验证",
@@ -81,61 +80,6 @@ public static class SecureFieldDetector
         .Where(marker => marker.Text.Length > 0).Distinct().ToArray();
 
     private static string Compact(string value) => new(value.Where(char.IsLetterOrDigit).ToArray());
-
-    // Match an authentication purpose and a requested proof independently of
-    // order, filler words, delivery channel and field position. A bare "code",
-    // "number" or "token" in ordinary prose is not sufficient.
-    private static readonly string[] VerificationPurposes =
-    [
-        "验证", "驗證", "校验", "校驗", "认证", "認證", "登录", "登入", "登錄", "短信", "簡訊",
-        "一次性", "动态口令", "動態口令", "授权", "授權", "口令", "双因素", "雙因素",
-        "authentication", "verification", "verifyyour", "verifyby", "onetime", "oneuse", "signin",
-        "login", "logon", "twofactor", "twofold", "twostep", "multifactor", "authorization",
-        "sms", "viatext", "textmessage", "senttoyour", "sentby", "sentvia", "wesent", "sentto",
-        "receivedby", "receivedon", "inyourinbox", "fromyourphone", "byemail", "viaemail",
-        "sentbytext", "textedto", "emailedto", "deliveredto", "verifymobile", "passcode", "identitycheck",
-        "動態", "动态", "短訊", "通行", "发送至", "發送至", "发送到", "發送到", "收到的", "安全校验",
-        "texted", "confirmyour", "validateyour", "oneoff", "twostep", "2step", "2factor",
-    ];
-
-    private static readonly string[] VerificationProofs =
-    [
-        "code", "digit", "passkey", "securitykey", "token", "碼", "码", "位数", "位數", "口令", "令牌", "数字", "數字",
-    ];
-
-    private static readonly string[] CredentialPurposes =
-    [
-        "api", "client", "refresh", "oauth", "bearer", "access", "identity", "private", "session",
-        "application", "personal", "authentication", "serviceaccount", "security", "signing", "developer",
-        "integration", "webhook", "authorization", "authenticate", "credential", "auth", "account", "login", "user",
-        "应用", "應用", "访问", "存取", "客户", "客戶", "客户端", "用戶端", "刷新", "私有", "私密",
-    ];
-
-    private static readonly string[] CredentialProofs =
-        ["secret", "token", "apikey", "clientkey", "accesskey", "密钥", "密鑰", "金鑰", "令牌", "權杖"];
-
-    private static bool Mentions(string value, string[] terms)
-    {
-        foreach (string term in terms)
-            if (value.Contains(term, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
-
-    [Flags]
-    private enum Purpose { None = 0, Verify = 1, Code = 2, Service = 4, Secret = 8 }
-
-    // Providers may split a prompt between the name, help and identifier.
-    // Keep only category bits across the checks for this one field.
-    private static bool NamesSensitivePurpose(string key, ref Purpose purpose)
-    {
-        if (Mentions(key, VerificationProofs)) purpose |= Purpose.Code;
-        if (Mentions(key, VerificationPurposes)) purpose |= Purpose.Verify;
-        if (Mentions(key, CredentialProofs)) purpose |= Purpose.Secret;
-        if (Mentions(key, CredentialPurposes)) purpose |= Purpose.Service;
-        const Purpose verification = Purpose.Code | Purpose.Verify;
-        const Purpose credential = Purpose.Service | Purpose.Secret;
-        return (purpose & verification) == verification || (purpose & credential) == credential;
-    }
 
     internal static bool PostalPin(string label, int at)
     {
@@ -192,34 +136,48 @@ public static class SecureFieldDetector
     public static bool IsProtected(FocusedField field) => field.IsSecure
         || IsProtected(field.AutomationId, field.Label, field.HelpText);
 
-    public static bool IsProtected(string? id, string? name, string? help, string? role = null)
+    public static bool IsProtected(string? id, string? name, string? help, string? role = null) =>
+        FieldSafetyPolicy.BeforeRead(new(id, name, help, role), entry: false) != FieldSafetyDecision.Allowed;
+
+    internal static bool ContainsSecret(FieldMetadata metadata)
     {
-        var purpose = Purpose.None;
-        return HasSensitiveMarker(id, ref purpose) || HasSensitiveMarker(name, ref purpose)
-            || HasSensitiveMarker(help, ref purpose) || HasSensitiveMarker(role, ref purpose);
+        var purpose = new FieldPurpose();
+        return HasSensitiveMarker(metadata.Id, ref purpose)
+            || HasSensitiveMarker(metadata.Name, ref purpose, description: true)
+            || HasSensitiveMarker(metadata.Help, ref purpose, description: true)
+            || HasSensitiveMarker(metadata.Role, ref purpose)
+            || purpose.Sensitive;
     }
 
     public static bool IsSecretIdentifier(string? id) => IsProtected(id, null, null);
 
-    private static bool HasSensitiveMarker(string? id, ref Purpose purpose)
+    private static bool HasSensitiveMarker(string? id, ref FieldPurpose purpose, bool description = false)
     {
         if (string.IsNullOrWhiteSpace(id)) return false;
-        // Fold compatibility forms (including full-width acronyms) in provider
-        // metadata only. Never normalize, save or log the editor's actual text.
-        if (!id.All(char.IsAscii))
-        {
-            try { id = id.Normalize(NormalizationForm.FormKC); }
-            catch (ArgumentException) { return true; }
-        }
-        if (HasShortSecret(id)) return true;
+        if (description && FieldPurpose.IsWritingTask(id)) return false;
         string key = id.All(char.IsLetterOrDigit) ? id : Compact(id);
-        if (!ReferenceEquals(key, id) && HasShortSecret(key)) return true;
-        if (NamesSensitivePurpose(key, ref purpose)) return true;
+        if (!purpose.Add(id, key))
+        {
+            // "Code (see instructions)" still asks for a code. Only a reference
+            // in the same slot may be set aside, never another field's evidence.
+            int end = id.AsSpan().IndexOfAny("([【,，;；—–:：".AsSpan());
+            if (end < 0) end = id.IndexOf(" - ", StringComparison.Ordinal);
+            if (end < 0) end = id.IndexOf(" see ", StringComparison.OrdinalIgnoreCase);
+            if (end < 0) end = id.IndexOf(" refer to ", StringComparison.OrdinalIgnoreCase);
+            if (end <= 0) return false;
+            // A search label qualifies the whole field. "See documentation"
+            // is just a reference and must preserve the leading credential.
+            if (description && IsSearchQualifier(id.AsSpan(end))) return false;
+            id = id[..end].Trim();
+            key = Compact(id);
+            if (key.Length == 0 || !purpose.Add(id, key)) return false;
+        }
+        if (HasShortSecret(id) || !ReferenceEquals(key, id) && HasShortSecret(key)) return true;
         foreach (var marker in IdentifierMarkers)
         {
             if (!marker.AtWordStart)
             {
-                if (Holds(key, marker)) return true;
+                if (Holds(key, marker, description ? id : null)) return true;
                 continue;
             }
             // Preserve word boundaries for markers such as "senha" in "resenha".
@@ -241,25 +199,68 @@ public static class SecureFieldDetector
         return false;
     }
 
+    private static bool IsSearchQualifier(ReadOnlySpan<char> suffix)
+    {
+        var qualifier = suffix.Trim(" ()[]【】,，;；—–:：-".AsSpan());
+        return qualifier.Equals("documentation search", StringComparison.OrdinalIgnoreCase)
+            || qualifier.Equals("help search", StringComparison.OrdinalIgnoreCase)
+            || qualifier.Equals("help center search", StringComparison.OrdinalIgnoreCase)
+            || qualifier.Equals("knowledge base search", StringComparison.OrdinalIgnoreCase)
+            || qualifier is "文档搜索" or "文檔搜尋" or "帮助检索" or "文件搜尋";
+    }
+
     public static bool IsSecure(params string?[] markers)
     {
-        var purpose = Purpose.None;
+        var purpose = new FieldPurpose();
         foreach (var marker in markers)
         {
-            if (HasSensitiveMarker(marker, ref purpose)) return true;
+            if (!FieldMetadataNormalizer.TryFold(new FieldMetadata(marker, null, null), out var folded)
+                || HasSensitiveMarker(folded.Id, ref purpose)) return true;
+        }
+        return purpose.Sensitive;
+    }
+
+    private static bool IsNonSecretKeyWord(ReadOnlySpan<char> tail) =>
+        tail.StartsWith("board", StringComparison.OrdinalIgnoreCase)
+        || tail.StartsWith("note", StringComparison.OrdinalIgnoreCase)
+        || tail.StartsWith("word", StringComparison.OrdinalIgnoreCase)
+        || tail.StartsWith("stroke", StringComparison.OrdinalIgnoreCase);
+
+    // Map just this occurrence of "card" back to the original word. A second
+    // card number in the same description must still be checked independently.
+    private static bool IsOtherCard(string label, int compactOffset)
+    {
+        for (int i = 0, start = 0; i < label.Length; i++)
+        {
+            if (!char.IsLetterOrDigit(label[i])) { start = i + 1; continue; }
+            if (compactOffset-- != 0) continue;
+            var prefix = label.AsSpan(start, i - start);
+            return prefix.Equals("post", StringComparison.OrdinalIgnoreCase)
+                || prefix.Equals("flash", StringComparison.OrdinalIgnoreCase)
+                || prefix.Equals("score", StringComparison.OrdinalIgnoreCase)
+                || prefix.Equals("wild", StringComparison.OrdinalIgnoreCase);
         }
         return false;
     }
 
     /// <summary>True when <paramref name="sensitive"/> is in <paramref name="text"/>, ignoring case, where it counts.</summary>
-    private static bool Holds(string text, Marker sensitive)
+    private static bool Holds(string text, Marker sensitive, string? description)
     {
         for (int at = text.IndexOf(sensitive.Text, StringComparison.OrdinalIgnoreCase); at >= 0;
              at = text.IndexOf(sensitive.Text, at + 1, StringComparison.OrdinalIgnoreCase))
         {
             if (sensitive.AtWordStart && at > 0 && char.IsLetterOrDigit(text[at - 1])) continue;
             int end = at + sensitive.Text.Length;
+            // Compaction loses the difference between "postcard number" and
+            // "post card number". Only exempt an intact non-payment noun in
+            // a description. Joined IDs still count, as does a second card.
+            if (sensitive.Text == "cardnumber" && description is not null && IsOtherCard(description, at))
+                continue;
             if (end < text.Length && sensitive.NotBefore.Contains(text[end])) continue;
+            // Compaction erases the boundary between API and keyboard. A whole
+            // compound noun is not a key, even when it follows a service name.
+            if (sensitive.Text.EndsWith("key", StringComparison.OrdinalIgnoreCase)
+                && IsNonSecretKeyWord(text.AsSpan(end))) continue;
             return true;
         }
         return false;

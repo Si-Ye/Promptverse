@@ -105,13 +105,11 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     // The event can arrive while the dispatcher is busy or a key is waiting
     // for an earlier insertion. Invalidate first, before posting UI work.
     private readonly object _focusGate = new();
-    private FocusTarget? _eventTarget;
+    private string? _eventTarget;
     private long _focusEpoch;
     private long _uiFocusEpoch;
-    private sealed record FocusTarget(string Identity, string Process, string Label, string AutomationId, string ClassName);
-    private static FocusTarget TargetOf(FocusedField field) =>
-        new(FocusIdentity(field), field.ProcessName, field.Label, field.AutomationId, field.ClassName);
-    private bool StillFocused(long epoch) => !_disposed && Interlocked.Read(ref _focusEpoch) == epoch;
+    private bool InUiVisit(long epoch) => epoch == _uiFocusEpoch && StillFocused(epoch);
+    private bool StillFocused(long epoch) => !_disposed && !_focus.IsChanging && Interlocked.Read(ref _focusEpoch) == epoch;
 
     /// <summary>When the read that set <see cref="_focusIdentity"/> was taken, as a timestamp of the clock.</summary>
     private long _identityReadAt;
@@ -200,7 +198,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
         _typos = typos;
         _clipboard = clipboard is null ? null : new ClipboardContextSource(clipboard, _clock);
         _anchors = new SuggestionAnchorCache(_clock);
-        _handleEvent = state => HandleEvent((KeyboardEvent)state!);
+        _handleEvent = state => HandleEvent((InputNotice)state!);
     }
 
     public SuggestionMetrics Metrics { get; } = new();
@@ -273,6 +271,10 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
             Post(() =>
             {
                 ClearCompositionSnapshot();
+                CancelPrewarm();
+                CancelPrefetch();
+                _anchors.Clear();
+                _clipboard?.Clear();
                 CancelSession("settings changed");
                 _closedField = null;
                 TrackScreen(_focus.Current, value);
@@ -334,7 +336,7 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     /// carry a suggestion, a late answer, a prefetch or a dismissal into the next conversation.
     /// The unsaved-changes mark of an editor's title does not count.
     /// </summary>
-    private static string FocusIdentity(FocusedField field) => $"{ScreenContextSource.IdentityOf(field)}:{field.HelpText}";
+    private static string FocusIdentity(FocusedField field) => ScreenContextSource.IdentityOf(field);
 
     /// <summary>Dismissals hold within one field, so the same words stay offered in another. The memory lives in this process only.</summary>
     private static ulong DismissalScope(FocusedField field) =>
@@ -346,7 +348,12 @@ public sealed partial class SuggestionCoordinator : IAsyncDisposable
     {
         try
         {
-            HistoryRecorder?.Observe(field, () => field is not null && IsAvailableIn(field));
+            if (HistoryRecorder is not { RecordingEnabled: true } recorder) return;
+            // End an active recording without passing a denied field to an observer.
+            if (field is null || !FieldSafetyPolicy.Allows(field) || _focus.Current is not { } current
+                || !FieldSafetyPolicy.SameTarget(field, current))
+                recorder.Observe(null, static () => false);
+            else recorder.Observe(field, () => IsAvailableIn(field));
         }
         catch (Exception ex)
         {

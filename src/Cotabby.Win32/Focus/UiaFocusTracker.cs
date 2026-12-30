@@ -5,6 +5,7 @@ using Cotabby.Core.Context;
 using Cotabby.Core.Focus;
 using Cotabby.Core.Overlay;
 using Cotabby.Win32.Interop;
+using Cotabby.Win32.Insertion;
 using Microsoft.Extensions.Logging;
 
 namespace Cotabby.Win32.Focus;
@@ -52,7 +53,9 @@ public sealed class UiaFocusTracker : IFocusTracker
     public InputDiagnostics? Diagnostics { get; init; }
     public Func<string, bool>? IsExcludedProcess { get; init; }
 
-    public FocusedField? Current => _current.Current;
+    public FocusedField? Current => _current.ChangePending ? null : _current.Current;
+
+    public bool IsChanging => _current.ChangePending;
 
     public event EventHandler<FocusedField?>? FocusChanged;
 
@@ -76,7 +79,7 @@ public sealed class UiaFocusTracker : IFocusTracker
         try
         {
             // Seeded so Current is not null until the first focus change.
-            _current.TryPublish(sequence, Capture());
+            CaptureChange(sequence);
             // Listeners learn where focus already is, as a focus change would tell them, so a field
             // focused before tracking started is not missed until focus moves. A focus change read
             // since and passed on first is not followed by this older read.
@@ -108,10 +111,71 @@ public sealed class UiaFocusTracker : IFocusTracker
 
     public FocusedField? Refresh(bool readHostText = false)
     {
-        long sequence = _current.Begin();
+        long sequence = _current.BeginRefresh();
         var snap = Capture(readHostText);
-        _current.TryPublish(sequence, snap);
-        return snap;
+        // A concurrent newer observation (including a denial) takes precedence.
+        return Publish(sequence, snap, out var published) ? published : null;
+    }
+
+    // Delivery can be coalesced. Preserve the interruption in the snapshot itself,
+    // even when the UI observes only the last of A -> no editor -> A.
+    private bool Publish(long sequence, FocusedField? observation, out FocusedField? published)
+    {
+        lock (_readGate)
+        {
+            var previous = _current.Current;
+            published = observation;
+            if (observation is not null)
+            {
+                var candidate = observation with { VisitId = previous?.VisitId ?? sequence };
+                if (previous is not null && (!_current.CanContinue(sequence)
+                    || !FieldSafetyPolicy.SameContext(previous, candidate)
+                    || previous.IsSecure || previous.IsOffscreen || previous.HasSelection
+                    || candidate.IsSecure || candidate.IsOffscreen || candidate.HasSelection))
+                    candidate = candidate with { VisitId = sequence };
+                published = candidate;
+            }
+            return _current.TryPublish(sequence, published);
+        }
+    }
+
+    private bool SameVisit(FocusedField expected) =>
+        _running && Current is { } current && FieldSafetyPolicy.SameTarget(expected, current)
+        && !current.HasSelection && !current.IsOffscreen && !current.HostIsPredicting
+        && ForegroundTarget.Holds(expected);
+
+    // A fresh provider object is important even when RuntimeId has not changed.
+    // Never inspect Value, GetText, neighboring labels or the keyboard during a confirmation.
+    public bool ConfirmsSafety(FocusedField expected)
+    {
+        try
+        {
+            if (!SameVisit(expected)
+                || FocusedElement() is not { } focus) return false;
+            var (element, cached) = focus;
+            var info = cached ? element.Cached : element.Current;
+            if (info.ProcessId != expected.ProcessId || info.NativeWindowHandle != expected.NativeWindowHandle
+                || info.IsOffscreen || (info.Name ?? "") != expected.Label
+                || (info.HelpText ?? "") != expected.HelpText || (info.AutomationId ?? "") != expected.AutomationId
+                || (info.ClassName ?? "") != expected.ClassName
+                || IsExcludedProcess?.Invoke(expected.ProcessName) == true
+                || Eligibility(element, info, cached) != InputSignal.Editor) return false;
+            var id = ReadFieldId(element, info, out var runtimeId);
+            if (runtimeId is not { Length: > 0 } && info.NativeWindowHandle == 0) return false;
+            var key = $"{info.ProcessId}:{expected.ForegroundWindowHandle}:{expected.KeyboardFocusHandle}:{info.NativeWindowHandle}:{id}";
+            if (key != expected.FieldId) return false;
+            if ((expected.HasWebText || expected.NativeWindowHandle == 0) &&
+                (!TryReadBrowserDocument(element, expected.ProcessId, out var document) || document != expected.BrowserDocumentKey))
+                return false;
+            // Read the live title last. A host can replace a document without raising
+            // a focus event. Ignore only the same title decoration as the coordinator.
+            var root = NativeMethods.GetForegroundWindow();
+            return root != 0 && root.ToInt64() == expected.ForegroundWindowHandle
+                && NativeMethods.TryWindowTitle(root, out var title)
+                && ScreenContextSource.TitleKey(title) == ScreenContextSource.TitleKey(expected.WindowTitle)
+                && SameVisit(expected);
+        }
+        catch (Exception) { return false; }
     }
 
     public void Dispose()
@@ -119,6 +183,17 @@ public sealed class UiaFocusTracker : IFocusTracker
         if (_disposed) return;
         _disposed = true;
         Stop();
+    }
+
+    private void CaptureChange(long sequence)
+    {
+        try { Publish(sequence, Capture(), out _); }
+        catch
+        {
+            // No permission survives a failed focus read.
+            if (Publish(sequence, null, out _)) _current.Deliver(sequence, RaiseFocusChanged);
+            throw;
+        }
     }
 
     private void RaiseFocusChanged(FocusedField? field) => FocusChanged?.Invoke(this, field);
@@ -130,7 +205,7 @@ public sealed class UiaFocusTracker : IFocusTracker
         try
         {
             long sequence = _current.Begin();
-            _current.TryPublish(sequence, Capture());
+            CaptureChange(sequence);
 
             // Focus on a field that is not editable ends the session, so no ghost text is left behind.
             // Every other focus event is passed on. Listeners compare FieldId to tell a new field.
@@ -208,12 +283,35 @@ public sealed class UiaFocusTracker : IFocusTracker
             if (eligibility != InputSignal.Editor)
             {
                 diagnostic?.Record(eligibility);
-                // A known denial must not resurrect a previously writable snapshot.
-                if (eligibility is InputSignal.ReadOnly or InputSignal.Protected) elementId = null;
+                // Even an inconclusive permission check must never resurrect a writable snapshot.
+                elementId = null;
                 if (eligibility == InputSignal.UnsupportedControl) PrimeIfDormantRenderer(info);
                 return false;
             }
+            // A metadata batch can go stale while eligibility checks the provider.
+            // Do not carry the old allow decision across a reuse of the same control.
+            if (cached)
+            {
+                var updated = element.GetUpdatedCache(FocusCache);
+                var live = updated.Cached;
+                if (live.ProcessId != info.ProcessId || live.NativeWindowHandle != info.NativeWindowHandle
+                    || live.AutomationId != info.AutomationId || live.Name != info.Name || live.HelpText != info.HelpText
+                    || live.ClassName != info.ClassName || live.ControlType != info.ControlType
+                    || Eligibility(updated, live, true) != InputSignal.Editor)
+                {
+                    elementId = null;
+                    diagnostic?.Record(InputSignal.TargetChanged);
+                    return false;
+                }
+                element = updated;
+                info = live;
+            }
+            var previous = _current.Current;
             snapshot = BuildSnapshot(element, info, cached, elementId, runtimeId, keyboard, readHostText, out bool readOnly);
+            if (snapshot is null && previous is not null &&
+                (previous.AutomationId != (info.AutomationId ?? "") || previous.Label != (info.Name ?? "")
+                 || previous.HelpText != (info.HelpText ?? "") || previous.ClassName != (info.ClassName ?? "")))
+                elementId = null;
             // UIA is cross-process. Never combine the old document with the new
             // foreground window if focus changed while the provider was replying.
             if (NativeMethods.GetForegroundWindow() != root
@@ -241,9 +339,10 @@ public sealed class UiaFocusTracker : IFocusTracker
             }
             return snapshot is not null;
         }
-        catch (ElementNotAvailableException) { return false; }
+        catch (ElementNotAvailableException) { elementId = null; return false; }
         catch (Exception ex)
         {
+            elementId = null;
             _logger.LogDebug(ex, "Snapshot build failed.");
             return false;
         }
@@ -358,7 +457,10 @@ public sealed class UiaFocusTracker : IFocusTracker
         try
         {
             if (!info.IsEnabled) return InputSignal.ReadOnly;
-            if (info.IsPassword) return InputSignal.Protected;
+            object password = cached
+                ? element.GetCachedPropertyValue(AutomationElement.IsPasswordProperty, ignoreDefaultValue: true)
+                : element.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, ignoreDefaultValue: true);
+            if (password is true) return InputSignal.Protected;
             // IsKeyboardFocusable is not checked. The Windows 11 Notepad document control reports
             // false and still accepts keystrokes.
 
@@ -371,8 +473,18 @@ public sealed class UiaFocusTracker : IFocusTracker
             }
             bool native = ct == ControlType.Edit && info.NativeWindowHandle != 0
                 && new NativeEdit(info.NativeWindowHandle, info.ProcessId).IsStandardEdit();
-            if (native && !NativeEdit.WritableStyle(NativeMethods.GetWindowLong(info.NativeWindowHandle, NativeMethods.GWL_STYLE)))
-                return InputSignal.ReadOnly;
+            int style = native ? NativeMethods.GetWindowLong(info.NativeWindowHandle, NativeMethods.GWL_STYLE) : 0;
+            if (native && !NativeEdit.WritableStyle(style)) return InputSignal.ReadOnly;
+
+            // The text has not been read yet. Native multiline controls and documents can
+            // be distinguished without reading a value. Other edit boxes may be single-line.
+            bool entry = ct == ControlType.ComboBox || ct == ControlType.Custom
+                || ct == ControlType.Edit && (!native || (style & NativeMethods.ES_MULTILINE) == 0);
+            // A verified native EDIT style is independent evidence if the provider has no flag.
+            bool? passwordState = native ? false : password as bool?;
+            if (FieldSafetyPolicy.BeforeRead(new(info.AutomationId, info.Name, info.HelpText,
+                info.LocalizedControlType), entry, passwordState) != FieldSafetyDecision.Allowed)
+                return InputSignal.Protected;
 
             // Read-only fields get no suggestions. Not every editor exposes ValuePattern.
             bool hasValue = TryGetPattern(element, ValuePattern.Pattern, cached, out var raw);
@@ -453,10 +565,10 @@ public sealed class UiaFocusTracker : IFocusTracker
             if (!_running) return;
             try
             {
-                long sequence = _current.Begin();
+                long sequence = _current.BeginRefresh();
                 var snap = Capture();
                 if (snap is null) continue;
-                if (_current.Current?.IsSameField(snap) != true && _current.TryPublish(sequence, snap))
+                if (_current.Current?.IsSameField(snap) != true && Publish(sequence, snap, out _))
                 {
                     _current.Deliver(sequence, RaiseFocusChanged);
                 }
@@ -479,8 +591,11 @@ public sealed class UiaFocusTracker : IFocusTracker
         var names = ProcessNames.For(pid);
         string label = info.Name ?? string.Empty;
         string helpText = info.HelpText ?? string.Empty;
-        bool isSecure = info.IsPassword ||
-            SecureFieldDetector.IsProtected(info.AutomationId, label, helpText, info.LocalizedControlType);
+        // Eligibility already checked the batched metadata. A non-cached provider
+        // may have changed the individual attributes in between those reads.
+        bool isSecure = !cached && (info.IsPassword || FieldSafetyPolicy.BeforeRead(
+            new(info.AutomationId, label, helpText, info.LocalizedControlType),
+            info.ControlType != ControlType.Document) != FieldSafetyDecision.Allowed);
         bool webText = !isSecure && (string.Equals(info.FrameworkId, "Chrome", StringComparison.OrdinalIgnoreCase)
             || IsRendererWindow(keyboard, pid));
 
@@ -543,6 +658,12 @@ public sealed class UiaFocusTracker : IFocusTracker
             && !TryReadBrowserDocument(element, pid, out documentKey)) return null;
 
         var foreground = NativeMethods.GetForegroundWindow();
+        string title = string.Empty;
+        if (foreground != 0 && !NativeMethods.TryWindowTitle(foreground, out title))
+        {
+            readOnly = true; // Do not retain the preceding snapshot via flicker suppression.
+            return null;
+        }
         var field = new FocusedField
         {
             ProcessId = pid,
@@ -567,7 +688,7 @@ public sealed class UiaFocusTracker : IFocusTracker
             HelpText = helpText,
             AutomationId = info.AutomationId ?? string.Empty,
             ClassName = info.ClassName ?? string.Empty,
-            WindowTitle = NativeMethods.WindowTitle(foreground),
+            WindowTitle = title,
             NativeWindowHandle = info.NativeWindowHandle,
             ForegroundWindowHandle = foreground.ToInt64(),
             BrowserDocumentKey = documentKey,
@@ -651,7 +772,16 @@ public sealed class UiaFocusTracker : IFocusTracker
         if (runtimeId is not { Length: > 0 }) return null;
         try
         {
-            var fresh = element.GetUpdatedCache(FocusCache);
+            AutomationElement fresh;
+            if (field.KeyboardFocusHandle == 0) fresh = element.GetUpdatedCache(FocusCache);
+            else
+            {
+                using (FocusCache.Activate())
+                {
+                    if (AutomationElement.FocusedElement is not { } active) return null;
+                    fresh = active;
+                }
+            }
             var info = fresh.Cached;
             if (info.ProcessId <= 0 || info.ProcessId != field.ProcessId || !runtimeId.AsSpan().SequenceEqual(fresh.GetRuntimeId())
                 || info.IsPassword || info.IsOffscreen || !info.IsEnabled || !fresh.Current.HasKeyboardFocus

@@ -20,6 +20,12 @@ public interface ITextInserter
     /// </summary>
     Task<bool> ReplaceAsync(FocusedField target, int deleteCount, string text, CancellationToken ct);
 
+    /// <summary>Take ownership at the final validation, after waiting for the edit lock.
+    /// A transport with additional waits must defer tryStart until the first actual send.</summary>
+    Task<SuggestionEdit> ApplyTriggerAsync(FocusedField target, int deleteCount, string text,
+        Func<bool> sameVisit, Func<FocusedField, bool> stillCurrent, Func<bool> tryStart) =>
+        ApplyDuringFocusAsync(target, deleteCount, text, sameVisit, live => stillCurrent(live) && tryStart());
+
     /// <summary>Bind an edit to one continuous visit to an editor. An asynchronous
     /// transport also checks the visit after waiting and between separate sends.</summary>
     Task<SuggestionEdit> ApplyDuringFocusAsync(FocusedField target, int deleteCount, string text,
@@ -35,6 +41,7 @@ public interface ITextInserter
     async Task<SuggestionEdit> ApplySuggestionAsync(
         FocusedField target, int deleteCount, string text, Func<FocusedField, bool> stillCurrent)
     {
+        if (!stillCurrent(target)) return SuggestionEdit.Stale;
         bool sent = deleteCount == 0
             ? await InsertAsync(target, text, CancellationToken.None).ConfigureAwait(false)
             : await ReplaceAsync(target, deleteCount, text, CancellationToken.None).ConfigureAwait(false);

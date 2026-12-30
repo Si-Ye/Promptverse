@@ -24,7 +24,7 @@ public static partial class CredentialFieldDetector
     private static readonly string[] ProseLabelWords =
     [
         "subject", "message", "body", "preview", "title", "signature", "template",
-        "comment", "note", "notes", "reply", "search",
+        "comment", "note", "notes", "reply", "search", "instructions", "documentation", "guide", "tutorial", "policy", "description", "article", "caption", "headline",
     ];
 
     private static readonly string[] CredentialIdentifierWords =
@@ -46,18 +46,46 @@ public static partial class CredentialFieldDetector
 
     public static bool IsCredentialField(FocusedField field) =>
         field.IsTextFieldRole
-        && (LabelNamesCredential(field.Label)
-            || LabelNamesCredential(field.HelpText)
-            || IdentifierNamesCredential(field.AutomationId)
+        && (!FieldMetadataNormalizer.TryFold(new FieldMetadata(field.AutomationId, field.Label, field.HelpText), out var metadata)
+            || NamesAccount(metadata)
             || LooksLikeAddressEntry(field.Text));
 
-    /// <summary>True when the label holds a credential keyword and no word that makes it describe prose.</summary>
+    internal static bool NamesAccount(FieldMetadata metadata) =>
+        LabelNamesCredential(metadata.Name)
+        || LabelNamesCredential(metadata.Help)
+        || IdentifierNamesCredential(metadata.Id) && !IsMailBody(metadata);
+
+    // "mail" alone can name the feature rather than an account. Only a direct
+    // description of the writing surface resolves that ambiguity. Password,
+    // sign-in, address and verification evidence remains independently binding.
+    private static bool IsMailBody(FieldMetadata metadata) =>
+        metadata.Id?.Trim().ToLowerInvariant() is "email" or "mail"
+        && (IsBodyLabel(metadata.Name)
+            || string.IsNullOrWhiteSpace(metadata.Name) && IsBodyLabel(metadata.Help));
+
+    private static bool IsBodyLabel(string? value) => value is not null && BodyLabel().IsMatch(value.Trim());
+
+    [GeneratedRegex(@"^(?:(?:(?:compose|write|edit)\s+)?(?:e-?mail|mail|message)\s+body|(?:邮件|郵件|消息|訊息)正文)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BodyLabel();
+
+    // A destination ("sign in to ...") does not turn a login control into
+    // a writing surface just because the site's name includes "article".
+    [GeneratedRegex(@"^\s*(?:please\s+)?(?:(?:sign|log)[\s-]*in\s+(?:to|for|with)\b"
+        + @"|(?:user\s*name|user\s*id|account\s*id|e-?mail(?:\s+address)?)\s+(?:for|to)\b"
+        + @"|(?:(?:enter|provide|type|input)\s+(?:your\s+)?|your\s+)(?:account\s+(?:id|identifier|name)|user\s*name|user\s*id|login\s+id)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AccountRequest();
+
+    internal static bool RequestsAccount(string label) => AccountRequest().IsMatch(label);
+
     private static bool LabelNamesCredential(string? label)
     {
         if (string.IsNullOrEmpty(label)) return false;
+        if (RequestsAccount(label)) return true;
         var lower = label.ToLowerInvariant();
         return LabelKeywords.Any(k => ContainsWord(k, lower))
-            && !ProseLabelWords.Any(w => ContainsWord(w, lower));
+            && !ProseLabelWords.Any(w => ContainsWord(w, lower)) && !FieldPurpose.IsWritingTask(label);
     }
 
     /// <summary>

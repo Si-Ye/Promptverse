@@ -12,28 +12,43 @@ namespace Cotabby.Core.Context;
 public sealed class ClipboardContextSource(IClipboardReader reader, TimeProvider clock)
 {
     // Predictions overlap briefly when one replaces another, so the filter and its memo share a lock.
-    private readonly object _gate = new();
-    private readonly ClipboardRelevanceFilter _filter = new(clock);
-    private Verdict? _verdict;
+    private sealed class Visit(TimeProvider clock)
+    {
+        internal readonly ClipboardRelevanceFilter Filter = new(clock);
+        internal Verdict? Cached;
+    }
+
+    private Visit _visit = new(clock);
 
     /// <summary>A verdict holds for the field it was judged in. Another field judges the clipboard against its own text.</summary>
     private sealed record Verdict(FocusedField Field, uint SequenceNumber, string Text);
 
+    // The dispatcher must never wait for a clipboard read to finish.
+    public void Clear() => Interlocked.Exchange(ref _visit, new Visit(clock));
+
     public string? For(FocusedField field)
     {
-        lock (_gate)
+        var visit = Volatile.Read(ref _visit);
+        lock (visit)
         {
-            uint sequence = reader.SequenceNumber;
-            if (_verdict is { } verdict && verdict.Field.IsSameField(field) && verdict.SequenceNumber == sequence)
+            if (visit != Volatile.Read(ref _visit) || !FieldSafetyPolicy.Allows(field))
             {
-                return verdict.Text;
+                visit.Cached = null;
+                return null;
+            }
+            uint sequence = reader.SequenceNumber;
+            if (visit.Cached is { } verdict && FieldSafetyPolicy.SameTarget(verdict.Field, field) && verdict.SequenceNumber == sequence)
+            {
+                // A stable sequence avoids a second OS read, not the expiry or relevance check.
+                var filtered = visit.Filter.Filter(verdict.Text, sequence, SuggestionRequestFactory.Prefix(field));
+                return visit == Volatile.Read(ref _visit) ? filtered : null;
             }
 
             string copied = ScalarSets.TrimWhitespaceAndNewlines(reader.ReadText() ?? "");
-            string? relevant = _filter.Filter(
+            string? relevant = visit.Filter.Filter(
                 copied.Length == 0 ? null : copied, sequence, SuggestionRequestFactory.Prefix(field));
-            _verdict = relevant is null ? null : new Verdict(field, sequence, relevant);
-            return relevant;
+            visit.Cached = relevant is null ? null : new Verdict(field, sequence, relevant);
+            return visit == Volatile.Read(ref _visit) ? relevant : null;
         }
     }
 }

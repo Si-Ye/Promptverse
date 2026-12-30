@@ -35,7 +35,7 @@ public static class SuggestionAvailability
         if (field.IsSecure) return "Secure fields are left alone.";
         if (field.Capabilities.Composing) return "The input method is composing.";
         if (field.IsOffscreen) return "The field is outside the visible viewport.";
-        if (SecureFieldDetector.IsProtected(field) || CredentialFieldDetector.IsCredentialField(field))
+        if (!FieldSafetyPolicy.Allows(field))
             return CredentialFieldDetector.BlockedReason;
         if (field.HasSelection) return "Text is selected.";
         return null;

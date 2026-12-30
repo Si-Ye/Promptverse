@@ -12,8 +12,14 @@ public sealed partial class SuggestionCoordinator
     /// <param name="streamed">True for a partial that later partials and the final answer may grow.</param>
     private void Present(
         string requestId, FinalCompletion completion, FocusedField field, int latencyMs, long sequence,
-        CancellationToken ct, TypoCorrection? correction = null, PartialStream? streamed = null, bool prefetch = true)
+        long focusEpoch, CancellationToken ct, TypoCorrection? correction = null, PartialStream? streamed = null, bool prefetch = true)
     {
+        // Completion can sit in the dispatcher after the worker has disposed its cancellation source.
+        if (!InUiVisit(focusEpoch) || !MayShow(field))
+        {
+            if (IsStreaming(requestId)) EndStream(requestId, "the field is no longer available");
+            return;
+        }
         // The final answer of a streamed request takes over the suggestion its partials built.
         if (streamed is null && IsStreaming(requestId))
         {
@@ -59,6 +65,11 @@ public sealed partial class SuggestionCoordinator
             ResetAcceptKeyState();
             _logger.LogInformation("Suggestion not shown req={ReqId} reason={Reason}", requestId,
                 style is null ? "no safe caret position for inline text" : "no visible layout at the caret");
+            return;
+        }
+        if (!InUiVisit(focusEpoch) || !MayShow(field))
+        {
+            _overlay.Hide();
             return;
         }
         if (streamed is not null && (!CompletionContentPolicy.HasWordContent(DrawnPrefix(text))
@@ -222,6 +233,12 @@ public sealed partial class SuggestionCoordinator
             && before.NativeWindowHandle == live.NativeWindowHandle
             && HasVisibleCaret(live) && IsAvailableIn(live) && StyleFor(live, null) is not null;
     }
+
+    // The provider read is done off-thread. A focus or protection change can
+    // still arrive while the dispatcher is waiting to paint this frame.
+    private bool MayShow(FocusedField field) =>
+        IsAvailableIn(field) && _focus.Current is { } live
+        && FieldSafetyPolicy.SameTarget(field, live) && IsAvailableIn(live);
 
     private bool IsStillAtOffer(FocusedField? live) =>
         live is not null && _sessionField is { } offeredIn && TypingPrediction.IsSameCaretPlace(offeredIn, live)

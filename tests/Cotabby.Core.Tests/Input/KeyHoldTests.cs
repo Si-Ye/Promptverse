@@ -12,6 +12,54 @@ public sealed class KeyHoldTests
     private static RawKey Down(char c) => Down((int)c);
     private static RawKey Up(char c) => Up((int)c);
 
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(1001)]
+    public void ExpiredAcceptCannotOvertakeOrFollowAlreadyReleasedTyping(int delay)
+    {
+        var m = new Machine();
+        m.Type(Down(VkTab), Up(VkTab), Down('x'), Up('x'), Down('y'), Up('y'));
+        m.Run();
+        m.Time.Advance(TimeSpan.FromMilliseconds(delay));
+        m.Run();
+        m.Accepts[0].GiveBackKey();
+        m.Accepts[0].Release();
+        m.Run();
+        Assert.Equal(["x↓", "x↑", "y↓", "y↑"], m.Host);
+    }
+
+    [Fact]
+    public void AnExpiredTicketCannotAppendToNewInputEvenIfTheOldQueueWasEmpty()
+    {
+        var m = new Machine();
+        m.Type(Down(VkTab));
+        m.Run();
+        m.Time.Advance(KeyHold.MaxHold);
+        m.Run();
+        m.Type(Down('x'), Up('x'));
+        m.Run();
+        m.Accepts[0].GiveBackKey();
+        m.Run();
+        Assert.DoesNotContain("Tab↓", m.Host);
+        Assert.Equal(["x↓", "x↑"], m.Host);
+    }
+
+    [Fact]
+    public void NestedHoldCannotRenewTheOriginalDeadline()
+    {
+        var m = new Machine();
+        m.Type(Down(VkTab), Down('x'));
+        m.Run();
+        m.Time.Advance(TimeSpan.FromMilliseconds(900));
+        var second = m.Hold.Begin();
+        m.Time.Advance(TimeSpan.FromMilliseconds(100));
+        m.Run();
+        Assert.Equal(["x↓"], m.Host);
+        second.Release();
+        m.Accepts[0].Release();
+        Assert.False(m.Hold.IsHolding);
+    }
+
     [Fact]
     public void ANewKeyReleasesAnExpiredHoldWhenTimerAndPoolDispatchAreDelayed()
     {

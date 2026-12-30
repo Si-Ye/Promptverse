@@ -99,7 +99,8 @@ public sealed class OpenAICompatibleApiClient : IDisposable
         string prompt,
         OpenAICompatibleGenerationOptions options,
         CancellationToken ct = default,
-        Action<string>? onPartialRawText = null)
+        Action<string>? onPartialRawText = null,
+        Func<bool>? beforeSend = null)
     {
         RequireModelName(configuration);
 
@@ -150,7 +151,7 @@ public sealed class OpenAICompatibleApiClient : IDisposable
 
             // A stream that closes without [DONE] still produced a usable answer.
             return sawEvent ? accumulated.ToString() : throw OpenAICompatibleClientException.MalformedResponse();
-        }, ct).ConfigureAwait(false);
+        }, ct, beforeSend).ConfigureAwait(false);
     }
 
     // The shared prompt is a base-model continuation that ends at the caret. Chat models tend to
@@ -184,7 +185,7 @@ public sealed class OpenAICompatibleApiClient : IDisposable
         string? apiKey,
         TimeSpan idleTimeout,
         Func<HttpResponseMessage, CancellationTokenSource, Task<T>> read,
-        CancellationToken ct)
+        CancellationToken ct, Func<bool>? beforeSend = null)
     {
         using var _ = request;
         if (apiKey?.Trim() is { Length: > 0 } key)
@@ -194,6 +195,9 @@ public sealed class OpenAICompatibleApiClient : IDisposable
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(idleTimeout);
+        // Reject before the timeout translation. A changed target is not a server timeout.
+        ct.ThrowIfCancellationRequested();
+        if (beforeSend?.Invoke() == false) throw new OperationCanceledException("Target unavailable.");
         try
         {
             using var response = await _http
