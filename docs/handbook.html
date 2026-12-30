@@ -284,8 +284,8 @@ dialog .footnote{padding:12px 18px;border-top:1px solid var(--line)}
 <td>已公开的预发布版本，标签 <code>v0.7.0-beta.2</code>。</td>
 </tr>
 <tr>
-<td>Beta.3 · Q</td>
-<td>本次交接的开发快照。源码提交 <code>e549d12</code>，工程版本仍是 Beta.2。第二阶段未过验。</td>
+<td>Beta.3 · b4</td>
+<td>2026-12-30 暂停快照。源码提交 <code>0a5f2cf</code>，工程版本仍是 Beta.2。第二阶段未通过。换机时先读 <a href="migration.md">迁移说明</a> 和 <a href="development-status.md">开发状态</a>。</td>
 </tr>
 </tbody>
 </table>
@@ -333,7 +333,7 @@ $PSVersionTable.PSVersion
 </tr>
 <tr>
 <td>分支名含 <code>Si-Ye/Promptverse提示万物</code></td>
-<td>这是本次交接分支。若已建自己的练习分支，检查日志里是否能追溯到 <code>e549d12</code>。</td>
+<td>这是本次交接分支。若已建自己的练习分支，检查日志里是否能追溯到 <code>0a5f2cf</code>。</td>
 </tr>
 <tr>
 <td>出现 <code>M</code>、<code>A</code>、<code>??</code></td>
@@ -449,7 +449,7 @@ dotnet restore Cotabby.sln --configfile tools/packaging/NuGet.config
 <p>继续执行 Core 全组，不需要配置 API。避免同时启动第二份相同的测试。</p>
 <pre><code class="language-powershell">dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-build --no-restore
 </code></pre>
-<p>交接时 Core 共 3,317 项通过。若你只想学习第一项，这里可以停。全解决方案还包含 Windows 专用测试，先读<a href="#testing">测试边界</a>。</p>
+<p>请核对本次测试的实际用例数、失败数和退出码。若你只想学习第一项，这里可以停。全解决方案还包含 Windows 专用测试，先读<a href="#testing">测试边界</a>。</p>
 <blockquote>
 <p><strong>你已经走完了开发的第一个闭环。</strong> 找到工程、还原、构建、验证。接下来每次修改，只需要选对受影响的范围，重复这条路径。</p>
 </blockquote>
@@ -1070,12 +1070,12 @@ dotnet restore Cotabby.sln --configfile tools/packaging/NuGet.config
 <li><strong>请求前判断。</strong> 即使请求不显示，正文也可能已经进了生成路径。不能只看有没有画出灰字。</li>
 <li><strong>写入前判断。</strong> 用户采纳时只允许处理当时确实可见、仍属于原目标的内容。切换焦点、延迟结果和未确认的写入都需要保守处理。</li>
 </ol>
-<h2>Q 在哪里停下的</h2>
-<p>第一阶段的 J 候选通过指定环境的视觉验收。第二阶段的 Q 候选在焦点切换与目标身份上有进展，但设备验证、身份核验和分栏凭据的三个合成场景仍被误判为普通输入。每种各做四种组合，12 次都出现了不该发生的请求、显示和模拟写入。</p>
-<p><strong>这是内存测试发现的风险。</strong> 用了虚构输入和测试引擎，并未调用真正的远程端点。既不能把它描述成已经发生真实泄漏，也不能因没有外发就把错误放过。当前停止在第二阶段，不能发布。</p>
+<h2>第二阶段为什么暂停</h2>
+<p>第一阶段 J 只在指定环境通过视觉验收。第二阶段 b4 的独立复验中，60 个敏感用途漏拦 2 个，60 个普通用途误拦 16 个。另有 4 个新对照相对前一版退步。</p>
+<p>自建双输入框的诊断另发现，采纳键被接管后才换框，回放的键可能到另一框。应分开记录实际收件和是否写入。当前开发版不能发布。换设备的准备步骤见 <a href="migration.md">迁移与恢复</a>。</p>
 <h2>在代码中找到两道检查</h2>
 <ul>
-<li>在 <code>UiaFocusTracker.cs</code> 先搜 <code>Eligibility</code> 和 <code>BuildSnapshot</code>。看 IsPassword 与 <code>SecureFieldDetector.IsProtected</code> 在何时计算，再找到 <code>ReadTextAndCaret</code>。比较两者的先后顺序。</li>
+<li>在 <code>UiaFocusTracker.cs</code> 先搜 <code>Eligibility</code> 和 <code>BuildSnapshot</code>。看 IsPassword 与 <code>FieldSafetyPolicy.BeforeRead</code> 在何时计算，再找到 <code>ReadTextAndCaret</code>。比较两者的先后顺序。</li>
 <li>在 <code>SuggestionAvailability.cs</code> 找接收 FocusedField 的 <code>DisabledReason</code>。再跟进 <code>CredentialFieldDetector.cs</code>，区分只看元数据和需要已有文字的判断。</li>
 <li>想一想这两道检查分别阻止了什么。后面的判断即使挡住请求，也无法撤销已经完成的读取。</li>
 </ul>
@@ -1617,7 +1617,7 @@ dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir $data -
 <h2>什么时候才谈发布</h2>
 <p><code>dotnet build -c Release</code> 只生成本地构建。Git 提交保存历史，推送同步分支，创建发布则把特定版本交给用户。不要把它们当成同一个按钮。</p>
 <p>本项目的 <code>windows-candidate.yml</code> 响应 <code>release/*</code> 推送或手动触发。它检查版本和文档，分别在 x64 与 ARM64 环境还原、构建、测试、打包并验证。安装包还要匹配 VC 运行库和 NSIS。<code>Verify-Packages.ps1</code> 面向一次性 runner，别在日常电脑试安装与卸载脚本。</p>
-<p>发布前确认功能验收、版本、下载文件、许可、文档、包指纹和回退方式属于同一提交。当前 Q 没通过安全复验，不能把它作为 Beta.2 重新发出去。详细流程见 <code>build-and-test.md</code>。</p>
+<p>发布前确认功能验收、版本、下载文件、许可、文档、包指纹和回退方式属于同一提交。当前 b4 没通过安全复验，不能把它作为 Beta.2 重新发出去。详细流程见 <code>build-and-test.md</code>。</p>
 <h2>每次收工前</h2>
 <div class="checklist" data-list="finish"></div>
 <p>写下今天最确定的一件事、最不确定的一件事和明天第一条命令。好的接手记录能让一周后的自己只用几分钟就接着做。</p>
@@ -1803,6 +1803,7 @@ dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir $data -
  "docs/images/settings-writing.png",
  "docs/images/welcome.png",
  "docs/isolated-profile.md",
+ "docs/migration.md",
  "docs/privacy.md",
  "docs/release-notes-0.7.0-beta.1.md",
  "docs/release-notes-0.7.0-beta.2.md",
@@ -1913,7 +1914,9 @@ dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir $data -
  "src/Cotabby.Core/Emoji/EmojiVariantResolver.cs",
  "src/Cotabby.Core/Focus/CredentialFieldDetector.cs",
  "src/Cotabby.Core/Focus/EditorCapabilities.cs",
+ "src/Cotabby.Core/Focus/FieldPurpose.cs",
  "src/Cotabby.Core/Focus/FieldReads.cs",
+ "src/Cotabby.Core/Focus/FieldSafetyPolicy.cs",
  "src/Cotabby.Core/Focus/FieldShape.cs",
  "src/Cotabby.Core/Focus/FocusFlickerGate.cs",
  "src/Cotabby.Core/Focus/FocusedField.cs",
@@ -2140,10 +2143,12 @@ dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir $data -
  "tests/Cotabby.Core.Tests/Focus/CredentialFieldDetectorTests.cs",
  "tests/Cotabby.Core.Tests/Focus/EditorCapabilityTests.cs",
  "tests/Cotabby.Core.Tests/Focus/FieldReadsTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/FieldSafetyTests.cs",
  "tests/Cotabby.Core.Tests/Focus/FieldShapeTests.cs",
  "tests/Cotabby.Core.Tests/Focus/FocusFlickerGateTests.cs",
  "tests/Cotabby.Core.Tests/Focus/OverlayStylePolicyTests.cs",
  "tests/Cotabby.Core.Tests/Focus/SecureFieldDetectorTests.cs",
+ "tests/Cotabby.Core.Tests/Focus/SensitivePurposeTests.cs",
  "tests/Cotabby.Core.Tests/Focus/SmartComposePolicyTests.cs",
  "tests/Cotabby.Core.Tests/Focus/TerminalAppDetectorTests.cs",
  "tests/Cotabby.Core.Tests/History/CotypistExportImporterTests.cs",
@@ -2204,8 +2209,10 @@ dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir $data -
  "tests/Cotabby.Core.Tests/Suggestions/CompletionNormalizerTests.cs",
  "tests/Cotabby.Core.Tests/Suggestions/CoordinatorHarness.cs",
  "tests/Cotabby.Core.Tests/Suggestions/DoubleTapAcceptanceStateTests.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/EditingVisitTests.cs",
  "tests/Cotabby.Core.Tests/Suggestions/EscapedParagraphTests.cs",
  "tests/Cotabby.Core.Tests/Suggestions/Fakes.cs",
+ "tests/Cotabby.Core.Tests/Suggestions/FieldSafetyFlowTests.cs",
  "tests/Cotabby.Core.Tests/Suggestions/InputDiagnosticTests.cs",
  "tests/Cotabby.Core.Tests/Suggestions/LanguageCatalogTests.cs",
  "tests/Cotabby.Core.Tests/Suggestions/SpacelessSegmenter.cs",
@@ -2287,6 +2294,7 @@ dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir $data -
  "tests/Cotabby.Inference.Tests/HeldKeysTests.cs",
  "tests/Cotabby.Inference.Tests/HookRouterTests.cs",
  "tests/Cotabby.Inference.Tests/HookWatchdogTests.cs",
+ "tests/Cotabby.Inference.Tests/InlineCommitTests.cs",
  "tests/Cotabby.Inference.Tests/InterfaceLanguageTests.cs",
  "tests/Cotabby.Inference.Tests/KeyTranslationTests.cs",
  "tests/Cotabby.Inference.Tests/LaunchAtLoginTests.cs",
@@ -2540,7 +2548,7 @@ $('#all').onclick=()=>{accepted=pieces.length;demo('模拟全部采纳。本例�
 $('#esc').onclick=()=>demo('灰字消失，已经接受的文字保留。',true);
 $('#switch').onclick=()=>demo('模拟焦点离开。旧建议失效，新窗口不会收到这段文字。',true);
 $('#replay').click();
-$('#routes').innerHTML=[['setup','第一次打开 C# 项目','装好工具，先跑通一组不需要模型的测试。'],['journey','想弄懂程序怎么工作','跟随一次输入，从拼音上屏走到用户采纳。'],['practice','已经想动手试试','只写一个测试，亲自看它失败再通过。'],['safety','准备接手开发','先弄清三个未通过场景和验收边界。']].map(([id,h,s])=>'<a href="#'+id+'"><strong>'+h+'</strong><span>'+s+'</span>'+icon('arrow')+'</a>').join('');
+$('#routes').innerHTML=[['setup','第一次打开 C# 项目','装好工具，先跑通一组不需要模型的测试。'],['journey','想弄懂程序怎么工作','跟随一次输入，从拼音上屏走到用户采纳。'],['practice','已经想动手试试','只写一个测试，亲自看它失败再通过。'],['safety','准备接手开发','先核对 b4 的失败记录和验收边界。']].map(([id,h,s])=>'<a href="#'+id+'"><strong>'+h+'</strong><span>'+s+'</span>'+icon('arrow')+'</a>').join('');
 const modules={
  App:['界面和装配','引用 Core、Win32 与 Inference。负责把用户设置、系统能力、引擎和界面连接起来。','App.xaml.cs','AppHost.cs','SettingsPanes.cs'],
  Win32:['Windows 接口','引用 Core。把操作系统的焦点、按键、输入法和写入能力适配成业务接口。真实系统操作的风险集中在这一层。','UiaFocusTracker.cs','KeyboardHook.cs','SendInputTextInserter.cs'],
@@ -2603,7 +2611,7 @@ $$('[data-reason]').forEach((b,i)=>b.onclick=()=>{
 $('[data-reason]').click();
 $('#phases').innerHTML=[
  ['灰字视觉和定位','指定基线验收通过。保留按应用调整、可见范围和遮挡回归。','J 通过'],
- ['全局输入框兼容','已知敏感输入漏判仍存在。四轮返修已用尽，原判定保持。','Q 未通过'],
+ ['全局输入框兼容','敏感输入保护和按键归属仍有风险，开发已暂停。','b4 未通过'],
  ['补全质量','以后比较真实可用建议与失败样例。','未启动'],
  ['双引擎','以后分别验证离线与 API 路由，不跨越隐私边界。','未启动'],
  ['功能与稳定性','以后确认旧设置兼容、退出、恢复和异常处理。','未启动'],

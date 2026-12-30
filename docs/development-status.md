@@ -1,23 +1,27 @@
 # 开发交接与验证边界
 
-2026-12-22 · [回到项目说明](../README.md) · [构建与测试](build-and-test.md) · [离线开发手册](handbook.html)
+2026-12-30 · [项目说明](../README.md) · [换机与恢复](migration.md) · [构建与测试](build-and-test.md) · [离线手册](handbook.html)
 
-接手时请在当前分支新建自己的开发分支。第一次练习只跑 Core 测试即可。手册在本地双击打开，GitHub 文件页可先用 Download raw file 下载。当前分支存在敏感输入漏判，不能用作日常生产版本。
+**项目暂停在 Beta.3 第二阶段。** 最近的独立验收未通过。开发版会漏判一些敏感字段，且仍有换框后的按键归属风险。请只用合成输入。恢复工程后先做只读核对，开发、真实桌面实验和发布都未自动恢复。
 
-## 哪一份是最新进度
+## 从哪个版本继续
 
-| 对象 | 标识与含义 |
+| 对象 | 已核实的状态 |
 | --- | --- |
-| 公开预发布版 | [v0.7.0-beta.2](https://github.com/Si-Ye/Promptverse/releases/tag/v0.7.0-beta.2) 对应 `f79baa095105cd45bfc6cce8d1e14601a0dd5896`，现有安装包和 Beta.2 图解基于这个版本 |
-| 交接分支 | `Si-Ye/Promptverse提示万物`。开发目标为 Beta.3，项目文件仍写 Beta.2，不能只靠程序版本号辨别 |
-| 代码快照 | [e549d12](https://github.com/Si-Ye/Promptverse/commit/e549d121016cd624a35c82d5ee40c53120fa125d) 保留候选 Q 的 62 项修改和 14 个新增文件，后续文档提交不改产品行为 |
-| 独立验收 | 第一阶段 J 已通过。第二阶段 Q 第五次独立验收仍失败，四轮返修已用尽。第三阶段至第七阶段未启动。未创建 Beta.3 标签或发行包 |
+| 公开预发布版 | [v0.7.0-beta.2](https://github.com/Si-Ye/Promptverse/releases/tag/v0.7.0-beta.2)，提交 `f79baa095105cd45bfc6cce8d1e14601a0dd5896`。保留现有用户指南与下载 |
+| 当前开发分支 | `Si-Ye/Promptverse提示万物`。开发目标为 Beta.3，工程版本仍为 Beta.2 |
+| 当前源码 | [0a5f2cf](https://github.com/Si-Ye/Promptverse/commit/0a5f2cfe13d8f87be6a6bba7a3c0bb2a4fd9e6cf)，含相对 `b5379d3` 的 46 处文件修改和 7 个新增文件。保存已有改动，之后的隔离实验没有写入产品 |
+| 历史记录 | `e549d12` 是更早的 Q 候选，`b5379d3` 是当时的文档交接点。原 Q 结论不能替代 b4 验收 |
+| 七阶段顺序 | ① 视觉定位在指定环境通过。② 全局输入框兼容未通过。③ 补全质量、④ 双引擎、⑤ 稳定性、⑥ 性能资源、⑦ 总验与发布准备均未启动 |
 
 ```powershell
 git status --short --branch
 git log -3 --oneline --decorate
-git diff --stat v0.7.0-beta.2 e549d12 -- src tests
+git diff --stat b5379d3 0a5f2cf -- src tests
+git diff --exit-code 0a5f2cf HEAD -- src tests
 ```
+
+迁移时最后一条应退出 0。它只比较产品与测试目录。请另外检查分支、完整提交号与工作区状态。
 
 ## 从现象定位代码
 
@@ -27,19 +31,29 @@ git diff --stat v0.7.0-beta.2 e549d12 -- src tests
 | 不显示、读到错误控件 | [焦点捕获](../src/Cotabby.Win32/Focus/UiaFocusTracker.cs)、[能力判断](../src/Cotabby.Core/Focus/EditorCapabilities.cs)、[分类计数](../src/Cotabby.Core/Focus/InputDiagnostics.cs) | [可编辑性](../tests/Cotabby.Inference.Tests/UiaEditableFieldTests.cs)、[诊断链路](../tests/Cotabby.Core.Tests/Suggestions/InputDiagnosticTests.cs) |
 | 切换窗口、焦点离开又返回 | [按键与焦点](../src/Cotabby.Core/Suggestions/SuggestionCoordinator.Input.cs)、[采纳时重读](../src/Cotabby.Core/Suggestions/SuggestionCoordinator.Acceptance.cs)、[前台目标](../src/Cotabby.Win32/Insertion/ForegroundTarget.cs) | [窗口绑定](../tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorWindowBindingTests.cs)、[切换边界](../tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorHandoffTests.cs) |
 | 长文本、剪贴板和多行 | [写入器](../src/Cotabby.Win32/Insertion/SendInputTextInserter.cs)、[设置](../src/Cotabby.App/UI/Settings/Panes/AdvancedPane.cs) | [剪贴板写入策略](../tests/Cotabby.Inference.Tests/ClipboardInsertionPolicyTests.cs) |
-| 机密输入漏判或误拦 | [早期保护](../src/Cotabby.Core/Focus/SecureFieldDetector.cs)、[单行凭据](../src/Cotabby.Core/Focus/CredentialFieldDetector.cs)、[可用性](../src/Cotabby.Core/Suggestions/SuggestionAvailability.cs)、[引擎路由](../src/Cotabby.Core/Suggestions/SuggestionEngineRouter.cs) | [安全回归](../tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorSafetyTests.cs)、[模拟宿主](../tests/Cotabby.Core.Tests/Suggestions/CoordinatorHarness.cs) |
+| 机密输入漏判或误拦 | [字段用途](../src/Cotabby.Core/Focus/FieldPurpose.cs)、[读前保护和目标判断](../src/Cotabby.Core/Focus/FieldSafetyPolicy.cs)、[可用性](../src/Cotabby.Core/Suggestions/SuggestionAvailability.cs) | [用途测试](../tests/Cotabby.Core.Tests/Focus/SensitivePurposeTests.cs)、[安全路径](../tests/Cotabby.Core.Tests/Suggestions/FieldSafetyFlowTests.cs) |
+| 退键、排队和写后确认 | [按键队列](../src/Cotabby.Core/Input/KeyHold.cs)、[采纳输入](../src/Cotabby.Core/Suggestions/SuggestionCoordinator.Input.cs)、[写入与重定位](../src/Cotabby.Core/Suggestions/SuggestionCoordinator.Acceptance.cs) | [队列](../tests/Cotabby.Core.Tests/Input/KeyHoldTests.cs)、[文档切换](../tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorDocumentTests.cs)、[顺序](../tests/Cotabby.Core.Tests/Suggestions/SuggestionCoordinatorOrderingTests.cs) |
 
-## 为什么不能发布
+## 为什么仍不能发布
 
-第一阶段在指定 x64 单屏 125% 环境下，有 44/44 个基线观测在 ±1 物理像素内。浏览器缩放不同于更换系统 DPI，不能外推到多屏。开发版增加全局和按应用的行内对齐微调。第二阶段覆盖焦点、遮挡、读写目标、键的归属、诊断和剪贴板策略。切换目标、PID 等分项的通过不能代替整个阶段的安全验收。
+- **独立复验失败。** b4 在 60 个敏感用途上漏拦 2 个，在 60 个普通用途上误拦 16 个。另有 4 个新公开的写作语境反例相对 b3 退步。不同样本集单列。原 240 项历史复验仍未验证。合成测试没有连接真实端点，不能据此声称发生过实际数据泄露。
+- **实际按键去向。** b4 的增强诊断副本在自建双框、合成输入中测到 8 次接管后切换，2 次回放 Tab 的按下与抬起都到了另一框。另 6 次到了重新获得焦点的原框。这些样本没有真正发送补全文字。真实应用中的导航、缩进后果和发生率未验证。
+- **已确认的交互原则。** 接管之后一旦确认换框、换文档或离开再返回，旧采纳键不得回放到新的目标或访问。按下前已经切换、文档标识暂缺、同文档改名须区分。旧测试仍保留原行为，不能直接删改断言来换取通过。
+- **发布边界。** 第一阶段的观察来自 x64 单屏 125% 环境，44/44 个基线观测在 ±1 物理像素内。多屏与跨 DPI 不能直接推断。没有 Beta.3 发行包，b4 也未完成全量实机验证。
 
-Q 在设备验证、身份核验、分栏凭据三个合成反例上，分别组合两类宿主快照和两类引擎设置，12/12 次出现了不该发生的请求、显示与模拟写入。测试使用内存引擎，未访问真实端点，不能据此声称发生了真实外发。也不能据此断言其他版本没有同类风险。**验证时必须分别记录是否读取正文、是否请求、是否显示、是否写入、原键是否被退回。** 仅在显示前藏起灰字不足以证明前面的读取和请求安全。
+## 仓库外的隔离研究
 
-收尾复核使用 .NET SDK 10.0.404 和 Windows x64，单独输出到仓库外。Release 解决方案构建 0 警告、0 错误。Core 3,317 项通过，Inference 与 Windows 组 583 项通过，包含 4 项真实本地模型测试。真实剪贴板测试按条件跳过，另有 1 项会显示 WPF 窗口的界面语言测试未运行。此处是收尾检查，不替代原独立验收。详细原始记录由维护者在仓库外保留。
+以下证据只用于说明方向。实验脚本、原始样本和机器专属记录均留在本地。不同批次有各自的版本和分母。
 
-## 后续从哪里起步
+| 问题 | 已观察到的限制 |
+| --- | --- |
+| 输入法与焦点 | 中文上屏后的访问编号可能变化。系统焦点事件可能提前提示切换，缺少事件不能证明访问连续。额外 UIA 来源观察器启停仍有未决故障 |
+| 后续普通字符 | 在专门构造的 280 组中，560 个普通字符在 A 入队。480 个进入新文档，80 个进入重新访问的 A。直接拦截会造成未交付 |
+| 继续打字时取消补全 | 19,440 条内存测试和 40,000 次决策竞争表明，互斥决定可以防止重复启动。提前取消也使 120 次本可成功的同框采纳全部落空。未获回执不保证未写入 |
+| 写后等待 | 此前 14 次实机成功采纳中，从确认完成标记到准备释放按键的中位间隔约 81.3 毫秒。均有剩余灰字重定位，未在这批旧试次中输入后续字符，尚无实机提速结论 |
 
-1. **先读清楚两道判断。** 捕获阶段的保护检查发生在取正文前。后续可用性检查使用已构造的快照。优先用合成字段构造反例和普通易混对照，不采集真实输入。
-2. **先证明信号有用。** 标签关联、角色和明确分组可能补充用途信息。缺失、错误、过期和冲突单列。标签或说明也可能带有用户内容，不能扫描整窗文字。保留密码、受保护、只读、禁用、无可信进程等限制。
-3. **研究与产品分开。** 字符分类和两个量化语义编码器只做过隔离研究。降低漏判伴随普通误拦或拒判增加，尚无方案达到接入条件。仓库无需安装这些研究依赖。
-4. **继续前重新确定边界。** 先设计新的独立验收与普通可用性对照，保留旧反例和原安全标准。完成全阶段验收前不推进后续质量、引擎、稳定性、性能和发布工作。没有授权时，勿让自动化工具操作真实键盘、焦点或剪贴板。
+## 恢复开发后的建议
+
+1. 按[迁移说明](migration.md)核验工作区、开发分支、提交和工具链。先保留失败与未测项。历史时段、脚本和任务回执不代表新的操作许可。
+2. 待维护者同意后，先在隔离副本比较“确认写入后立即释放普通字符再更新剩余灰字”与当前顺序。关注连续采纳、文档切换、失焦返回、旧灰字复现及过期回调。已提交、部分成功和回执丢失不能走提前释放路径。
+3. 即使等待缩短，敏感字段读前保护、误拦和真实交付仍要分别验证。第二阶段独立验收通过前保持后续阶段暂停。任何真实键盘、焦点或剪贴板操作需另约。

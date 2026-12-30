@@ -2,7 +2,9 @@
 
 [文档目录](README.md) · [独立配置](isolated-profile.md) · [Beta.2 的测量方法](validation-0.7.0-beta.2.md)
 
-源码交接时的开发分支为 `Si-Ye/Promptverse提示万物`，候选 Q 的代码提交为 `e549d12`。Beta.3 尚未发布，敏感字段的独立复验未通过。请在源码目录打开 `docs/handbook.html` 阅读逐步课程，[开发状态](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)记录限制与测试口径。
+本次保存的开发分支为 `Si-Ye/Promptverse提示万物`。Beta.3 候选 b4 的代码提交是 `0a5f2cf`，后续说明文档单独提交。第二阶段未通过，项目暂停。源码里的版本号仍是 Beta.2，不能据此发布。
+
+重装系统后先核对[迁移与恢复](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/migration.md)。离线迁移包有单独的本机包源，仓库内的 NuGet 配置用于联网还原。参阅[开发状态](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)了解已知风险和验证口径。源码目录中的 `docs/handbook.html` 可离线阅读。
 
 ## 从哪里开始
 
@@ -46,7 +48,7 @@ dotnet test tests/Cotabby.Core.Tests/Cotabby.Core.Tests.csproj -c Release --no-b
 
 逐行执行，任何一步失败先停下看第一条错误。最后一条只跑长度规则，不用下载 GGUF。改过 C# 后要再构建，或在单测命令里去掉 `--no-build`。测试输出必须包含实际执行的用例，匹配零项不能算通过。
 
-只阅读和做练习无需启动软件。需要用专门的测试桌面时，先退出原实例，按[隔离运行](isolated-profile.md)准备空目录。用 `dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir "D:\Promptverse-Profiles\dev" --settings` 可开启独立配置。请勿在此目录保存个人输入或端点凭据。
+只阅读和做练习无需启动软件。需要用专门的测试桌面时，先退出原实例，按[隔离运行](isolated-profile.md)准备空目录。用 `dotnet run --project src/Cotabby.App -c Release --no-build -- --data-dir "$env:TEMP\Promptverse-Profiles\dev" --settings` 可开启独立配置。请勿在此目录保存个人输入或端点凭据。
 
 ## 测试
 

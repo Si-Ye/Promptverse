@@ -1,6 +1,8 @@
 # 提示万物 · 文档导航
 
-**接手源码**　双击源码里的 `docs/handbook.html`，可离线阅读、查找文件、练习测试和 Git。在线仓库可从[手册文件](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/handbook.html)下载原文件。[开发状态与下一步](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)单独记录 Beta.3 未完成项。这两份资料随源码提供，下面的用户说明与发布验证仍以 Beta.2 为准。
+**开发暂停**　Beta.3 第二阶段候选 b4 仍未通过独立验收。下面的下载、用户指南和发布验证保留 Beta.2 的口径。
+
+**迁移或接手源码**　先看[迁移与恢复](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/migration.md)，确认开发分支和代码快照，再看[开发状态与未通过项](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)。源码中也可以双击 `docs/handbook.html` 阅读开发手册，包含文件地图及 VS Code、Cline 练习。
 
 **第一次使用**　[选版本、下载和安装](../README.md) → [第一次中文补全](getting-started.md) → [按需要调整上下文](privacy.md)。
 

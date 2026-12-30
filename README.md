@@ -13,7 +13,9 @@
 
 在记事本、网页表单或 Codex 草稿里停一下，Promptverse 会尝试用灰字续写。按 <kbd>Tab</kbd> 收一部分，按反引号键收下可见余文，按 <kbd>Esc</kbd> 放弃。继续输入时，建议会跟着正文更新。
 
-> **源码交接 · 2026-12-22**　这里保存了 Beta.3 的开发进度，尚未发布。第二阶段的敏感输入保护仍有漏判，**请勿用这份开发代码处理账号、验证码或私密资料**。下方下载、配图与性能数据仍对应 Beta.2。[开发状态与待办](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)
+> **开发暂停 · 2026-12-30**　当前分支保存 Beta.3 第二阶段候选 b4（[代码快照 0a5f2cf](https://github.com/Si-Ye/Promptverse/commit/0a5f2cfe13d8f87be6a6bba7a3c0bb2a4fd9e6cf)）。独立验收未通过，仍有敏感字段漏判和按键错投风险。请勿用开发版处理账号、验证码或私人资料。下方下载和实测数据属于已公开的 Beta.2。
+>
+> **换电脑或接手开发**　请使用 `Si-Ye/Promptverse提示万物` 分支。先看[迁移与恢复](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/migration.md)，再读[开发进度、证据和未通过项](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/development-status.md)。默认分支与此快照不同。
 >
 > **第一次接手项目？** 在源码目录双击 `docs/handbook.html`，从一次 Tab 跟到实际代码。网页内含 VS Code 和 Cline 操作步骤、可搜索的文件地图与练习。[在 GitHub 查看手册文件](https://github.com/Si-Ye/Promptverse/blob/Si-Ye/Promptverse%E6%8F%90%E7%A4%BA%E4%B8%87%E7%89%A9/docs/handbook.html) 后点 Download raw file，再用浏览器打开。手册无需启动程序或配置模型。
 
